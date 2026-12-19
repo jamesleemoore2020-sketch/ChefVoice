@@ -1,6 +1,6 @@
 # ChefVoice
 
-Android **0.11.20** (versionCode 81) and the PWA **0.5.21** are the versions in this branch; what
+Android **0.11.21** (versionCode 82) and the PWA **0.5.22** are the versions in this branch; what
 is live and what still waits on a deploy or a Play upload is at the top of `BUILD_STATUS.md`,
 newest first, with the current session handoff it names. `CLAUDE.md` describes the codebase, its
 gates and its deploy scripts. The release notes below stop at v0.10.0; every release since has its

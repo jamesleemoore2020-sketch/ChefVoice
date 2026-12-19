@@ -6,6 +6,7 @@ import {
   loadRecipes, loadShoppingItems, saveAudioBlob, saveCollections, saveMediaBlob,
   saveRecipes as writeRecipes, saveShoppingItems
 } from './storage.js';
+import {installMediaFallback} from './media-fallback.js';
 import * as RecipeBackup from './backup.js';
 import {
   collectionsContaining, createCollection, deleteCollection, recipesInCollection,
@@ -57,6 +58,7 @@ function loadLiveControllers(){
 }
 
 const main=document.querySelector('#main');
+installMediaFallback(main);
 const tabs=[...document.querySelectorAll('[data-tab]')];
 // A clicked push notification opens '/?tab=inbox' or '/?tab=community' (see
 // firebase-messaging-sw.js) since a brand-new window has no in-app state to

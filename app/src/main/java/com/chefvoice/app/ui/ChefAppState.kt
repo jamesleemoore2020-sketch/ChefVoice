@@ -67,7 +67,7 @@ class ChefAppState(context: Context) {
         private set
     private val audioPlayer = AudioPlayer { playingVoice = it }
     private val cloud = FirebaseSocialRepository(context)
-    private val playBilling = PlayBillingManager(context)
+    private val playBilling = PlayBillingManager(context) { problem -> purchaseProblem = problem }
 
     val recipes = mutableStateListOf<Recipe>()
     val collections = mutableStateListOf<RecipeCollection>()
@@ -185,6 +185,10 @@ class ChefAppState(context: Context) {
     var proLifetimePriceLabel by mutableStateOf("")
         private set
     var checkoutError by mutableStateOf("")
+        private set
+
+    /** Non-empty when Play took a purchase but Pro could not be turned on for it. */
+    var purchaseProblem by mutableStateOf("")
         private set
 
     /** Second Pass reviews used in the current calendar month, on this device. */
@@ -1500,6 +1504,16 @@ class ChefAppState(context: Context) {
 
     fun dismissCheckoutError() {
         checkoutError = ""
+    }
+
+    fun dismissPurchaseProblem() {
+        purchaseProblem = ""
+    }
+
+    /** Checks the same purchase again; it never starts a second one. */
+    fun retryPurchaseCheck() {
+        purchaseProblem = ""
+        playBilling.restorePurchases()
     }
 
     fun runSecondPass(recipe: Recipe) {

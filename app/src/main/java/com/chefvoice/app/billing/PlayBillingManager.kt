@@ -36,7 +36,11 @@ sealed class ChefVoiceOffer(val productDetails: ProductDetails, val formattedPri
  * later launch, goes through the same verify-then-acknowledge path below, so there
  * is exactly one place that decides a purchase is real.
  */
-class PlayBillingManager(context: Context) {
+class PlayBillingManager(
+    context: Context,
+    /** Told when a purchase went through in Play but Pro did not turn on. */
+    private val onPurchaseProblem: (String) -> Unit = {}
+) {
     private val appContext = context.applicationContext
     private var connected = false
     private val pendingOnConnected = mutableListOf<() -> Unit>()
@@ -196,26 +200,36 @@ class PlayBillingManager(context: Context) {
     private fun verifyAndAcknowledge(purchase: Purchase) {
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
         val productId = purchase.products.firstOrNull() ?: return
-        val functions = runCatching { FirebaseFunctions.getInstance("us-central1") }.getOrNull() ?: return
+        val functions = runCatching { FirebaseFunctions.getInstance("us-central1") }.getOrNull()
+            ?: return settle(purchase, PurchaseCheck.FAILED)
 
         functions.getHttpsCallable("verifyChefVoicePurchase")
             .call(mapOf("purchaseToken" to purchase.purchaseToken, "productId" to productId))
-            .addOnSuccessListener {
-                if (purchase.isAcknowledged) return@addOnSuccessListener
-                billingClient.acknowledgePurchase(
-                    AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()
-                ) { ack ->
-                    if (ack.responseCode != BillingClient.BillingResponseCode.OK) {
-                        Log.w(TAG, "acknowledgePurchase failed: ${ack.debugMessage}")
-                    }
-                }
+            .addOnSuccessListener { response ->
+                // `active: false` is a purchase Play knows but that grants nothing.
+                val active = (response.data as? Map<*, *>)?.get("active") != false
+                settle(purchase, if (active) PurchaseCheck.ACTIVE else PurchaseCheck.INACTIVE)
             }
             .addOnFailureListener { error ->
                 Log.w(TAG, "verifyChefVoicePurchase failed: ${error.message}")
                 // Deliberately not acknowledged: Play keeps redelivering this purchase
                 // (the next restorePurchases call, or another PurchasesUpdatedListener
                 // callback) until it is actually verified.
+                settle(purchase, PurchaseCheck.FAILED)
             }
+    }
+
+    private fun settle(purchase: Purchase, check: PurchaseCheck) {
+        val outcome = purchaseOutcome(check, purchase.isAcknowledged)
+        if (outcome.problem.isNotBlank()) onPurchaseProblem(outcome.problem)
+        if (!outcome.acknowledge) return
+        billingClient.acknowledgePurchase(
+            AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()
+        ) { ack ->
+            if (ack.responseCode != BillingClient.BillingResponseCode.OK) {
+                Log.w(TAG, "acknowledgePurchase failed: ${ack.debugMessage}")
+            }
+        }
     }
 
     fun close() {

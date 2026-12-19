@@ -30,8 +30,8 @@ android {
         applicationId = "com.chefvoice.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 81
-        versionName = "0.11.20"
+        versionCode = 82
+        versionName = "0.11.21"
     }
 
     buildFeatures {

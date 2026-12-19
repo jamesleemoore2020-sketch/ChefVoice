@@ -812,6 +812,15 @@ fun ChefVoiceApp(
                 confirmButton = { TextButton(onClick = { appState.dismissCheckoutError() }) { Text("OK") } }
             )
         }
+        if (appState.purchaseProblem.isNotBlank()) {
+            AlertDialog(
+                onDismissRequest = { appState.dismissPurchaseProblem() },
+                title = { Text("ChefVoice Pro is not on yet") },
+                text = { Text(appState.purchaseProblem) },
+                confirmButton = { TextButton(onClick = { appState.retryPurchaseCheck() }) { Text("Try again") } },
+                dismissButton = { TextButton(onClick = { appState.dismissPurchaseProblem() }) { Text("Close") } }
+            )
+        }
         if (showHostExitDialog) {
             AlertDialog(
                 onDismissRequest = { showHostExitDialog = false },
