@@ -37,9 +37,16 @@ Parser, corpus, Firestore and Storage rules, Live, App Check, entitlement logic 
 
 ## Release
 
-**PWA 0.5.22 is live since 2026-12-19; nothing else here is.** `DEPLOY_NOTIFICATIONS.cmd`, `DEPLOY_BILLING.cmd`, `DEPLOY_IMPORT.cmd` and
-`DEPLOY_SHARE.cmd` take the packages, in any order; Android 0.11.21
-needs a release build and Play.
+**Live since 2026-12-19:** PWA 0.5.22, and the import, share and notifications functions. Still to
+come: `DEPLOY_BILLING.cmd`, and Android 0.11.21 (release build, then Play).
+
+**Deploying notifications uses up the region's Cloud Run CPU quota.** Every function reserves a whole
+CPU, and its 20 restart together. On 2026-12-19, 18 updated and `notifyNewFollower` and
+`syncFollowerCountOnDelete` failed on quota; billing and `transcribeChefVoice` then answered 503
+"Rate exceeded" until the instances went idle. After about 18 minutes without traffic they recovered, and
+the two were deployed by name (`--only functions:chefvoice-notifications:<name>`). Polling the functions
+meanwhile keeps them awake. Until the quota is raised or the small triggers reserve less CPU, deploy
+this codebase a few functions at a time, and never right before or after another functions deploy.
 
 Device check still to do: the purchase dialog with a Play licence tester. It has not been seen on a
 phone; only its decision is tested.

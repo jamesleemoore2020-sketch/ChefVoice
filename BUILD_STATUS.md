@@ -1,7 +1,8 @@
 # Outage audit fixes — 2026-12-19 (PWA 0.5.22 / Android 0.11.21)
 
 Branch `claude/website-app-audit-0aec1d`, which continues `claude/audit-implementation-2026-09-29-38eea4`.
-Writeup: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`. **PWA 0.5.22 is live since 2026-12-19;** the functions and Android are not.
+Writeup: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`. **PWA 0.5.22 and the import, share and notifications
+functions are live since 2026-12-19;** the billing functions and Android 0.11.21 are not.
 
 - The December outage was a closed Google Cloud billing account, since restored, not code.
 - Android tells a buyer when a purchase could not be confirmed, and no longer acknowledges one that granted nothing.
