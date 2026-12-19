@@ -1,6 +1,6 @@
 # Outage audit fixes — 2026-12-19 (PWA 0.5.22 / Android 0.11.21)
 
-Branch `claude/website-app-audit-0aec1d`, which continues `claude/audit-implementation-2026-09-29-38eea4`.
+Session handoff: `HANDOFF_2026-12-19_SESSION13.md`. Branch `claude/website-app-audit-0aec1d`, which continues `claude/audit-implementation-2026-09-29-38eea4`.
 Writeup: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`. **PWA 0.5.22 and the import, share and notifications
 functions are live since 2026-12-19;** the billing functions and Android 0.11.21 are not.
 
