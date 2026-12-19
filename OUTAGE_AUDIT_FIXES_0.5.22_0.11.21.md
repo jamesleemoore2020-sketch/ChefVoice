@@ -37,9 +37,9 @@ Parser, corpus, Firestore and Storage rules, Live, App Check, entitlement logic 
 
 ## Release
 
-**Nothing here is live.** `DEPLOY_NOTIFICATIONS.cmd`, `DEPLOY_BILLING.cmd`, `DEPLOY_IMPORT.cmd` and
-`DEPLOY_SHARE.cmd` take the packages, in any order; `DEPLOY_PWA.cmd` takes 0.5.22; Android 0.11.21
-needs a release build and Play. `firebase login --reauth` comes first: the CLI's login has expired.
+**PWA 0.5.22 is live since 2026-12-19; nothing else here is.** `DEPLOY_NOTIFICATIONS.cmd`, `DEPLOY_BILLING.cmd`, `DEPLOY_IMPORT.cmd` and
+`DEPLOY_SHARE.cmd` take the packages, in any order; Android 0.11.21
+needs a release build and Play.
 
 Device check still to do: the purchase dialog with a Play licence tester. It has not been seen on a
 phone; only its decision is tested.
