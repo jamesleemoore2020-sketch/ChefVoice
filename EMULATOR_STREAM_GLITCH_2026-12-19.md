@@ -15,6 +15,7 @@ The live Firestore service is not this program, and nothing like this has been s
 **Fix.** `rules-tests` moves from firebase-tools 14.27.0 to 16.0.1, which runs emulator v1.23.0. A stress script
 corrupted v1.19.8 within a few dozen listens; on v1.23.0 it ran over 12,000 with none. The rules suite then passed
 87 / 0 three times in a row. The test SDK (`firebase` 11) is unchanged.
+firebase-tools 16 needs JDK 25 or newer, so the CI job moves from 21 to 25; a PC that runs `RUN_RULES_GATES.cmd` needs it too.
 
 Longer test timeouts or automatic retries would only have hidden it. If the message returns, check which emulator
 version the run downloaded first.

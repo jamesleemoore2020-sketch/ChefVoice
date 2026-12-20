@@ -170,11 +170,11 @@ jobs:
           cache-dependency-path: |
             rules-tests/package-lock.json
             notifications/functions/package-lock.json
-      # The Firestore emulator is a Java program.
+      # The Firestore emulator is a Java program; firebase-tools 16 refuses a JDK older than 25.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - uses: actions/cache@v4
         with:
           path: ~/.cache/firebase/emulators
