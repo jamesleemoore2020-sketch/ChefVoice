@@ -46,7 +46,7 @@ and App Check. "6 clove" still reads as captured.
 
 PWA 383 / 0, jsdom 74 / 35 / 18 / 56, e2e 35 / 0, Android 291 / 0 (2 skipped), notification gates
 122 / 0, billing 17 / 0. `KitchenToolsTest` drives search, ticks, the plan and shared links through
-the real app at 360 dp. The signed release builds. Nothing deployed.
+the real app at 360 dp. The signed release builds. The PWA is live since 2026-12-20; Android is not on Play yet.
 
 ## Checked on James's phone (SM-S938U, 2026-12-20)
 
