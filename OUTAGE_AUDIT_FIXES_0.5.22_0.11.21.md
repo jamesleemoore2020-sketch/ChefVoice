@@ -38,7 +38,12 @@ Parser, corpus, Firestore and Storage rules, Live, App Check, entitlement logic 
 ## Release
 
 **Live since 2026-12-19:** PWA 0.5.22, and the import, share, notifications and billing functions.
-Still to come: Android 0.11.21 (release build, then Play).
+Still to come: Android 0.11.21 on a phone, then Play.
+
+**Android 0.11.21 / 82 was built on 2026-12-19** with `tools/BuildProductionTrust.ps1`, from the app code of
+`c37f846`: `ChefVoice-v0.11.21-Production.aab`, SHA-256 `dd5cc1ec…e1f3`, the matching APK, and the R8
+mapping file to upload with it. Signed with the certificate Play distributes (`3c81185f…3274`). Not installed
+on a phone and not uploaded. The files are not in git; they are in the worktree `mid-task-handoff-e6a4a5`.
 
 Billing was a package update only: `index.js` is the code that was already live, so seats, free days and
 entitlements are unchanged. `functions:list` showed `maxInstances` 20 on four billing functions before the
