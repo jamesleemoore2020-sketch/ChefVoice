@@ -53,7 +53,8 @@ Community card a long title runs under the like/comment/share column. Profile, t
 `8e648a5b…0d2a`**, same certificate. A Community card's title and its button column were in opposite corners
 of the card; they now share a row in `ChefVoiceApp.kt`, and the title takes only the width the buttons leave
 (`notifications/community-card-layout.test.js`). Android tests 277 / 0 (2 skipped), notification gates 122 / 0.
-This build has not been seen on a phone: James's has the first one, which reports the same version.
+On James's phone since 18:20 that day: all three Community titles wrap clear of the buttons, the photos load, and
+Profile opens signed in with Pro active; no crash. Not seen: a title long enough to be cut short, or large system text.
 
 The files are not in git; they are in the worktree `mid-task-handoff-e6a4a5`.
 

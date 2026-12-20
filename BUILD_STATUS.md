@@ -3,7 +3,7 @@
 Session handoff: `HANDOFF_2026-12-19_SESSION13.md`. Branch `claude/website-app-audit-0aec1d`, which continues `claude/audit-implementation-2026-09-29-38eea4`.
 Writeup: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`. **PWA 0.5.22 and all four functions codebases
 are live since 2026-12-19;** Android 0.11.21 is built, signed
-but not on Play; James's phone has the build before the title fix.
+and checked on James's phone, but not on Play.
 
 - The December outage was a closed Google Cloud billing account, since restored, not code.
 - Android tells a buyer when a purchase could not be confirmed, and no longer acknowledges one that granted nothing.
