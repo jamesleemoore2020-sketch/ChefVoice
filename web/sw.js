@@ -6,7 +6,7 @@
 // 0.5.18 cached every GET, so a shared browser kept another chef's messages in Cache
 // Storage after they signed out. Firestore, Storage, the Firebase SDK on gstatic and
 // Analytics now go straight to the network, untouched.
-const CACHE='chefvoice-pwa-v0.5.22';
+const CACHE='chefvoice-pwa-v0.5.23';
 
 // Everything the app needs to boot offline. web/tests/hosting-config.test.mjs fails when a
 // file under web/js/ or web/css/ is missing from this list: the worker does not control the
@@ -16,7 +16,7 @@ const CORE=['./','./index.html','./manifest.webmanifest',
   './css/styles.css','./css/cook-wizard.css',
   './js/app.js','./js/backup.js','./js/chef-analytics.js','./js/collections.js','./js/community-feed.js','./js/chef-search.js','./js/cook-along.js','./js/cook-commands.js',
   './js/cooking-session-parser.js','./js/entitlement.js','./js/firebase-client.js','./js/firebase-config.js',
-  './js/inbox.js','./js/ingredient-parser.js','./js/ingredient-scaling.js','./js/media-fallback.js','./js/second-pass-reviewer.js',
+  './js/inbox.js','./js/ingredient-parser.js','./js/ingredient-scaling.js','./js/media-fallback.js','./js/recipe-search.js','./js/second-pass-reviewer.js',
   './js/share-redirect.js','./js/shopping-list.js','./js/step-ingredients.js','./js/step-timers.js','./js/storage.js','./js/swipe-gestures.js','./js/tag-utils.js',
   './js/theme-boot.js','./js/voice-capture.js','./js/webm-duration-fix.js','./js/webrtc-live-host.js','./js/webrtc-live-viewer.js',
   './js/webrtc-signaling.js',

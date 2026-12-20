@@ -10,7 +10,13 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import com.chefvoice.app.model.Ingredient
+import com.chefvoice.app.model.MediaAttachment
+import com.chefvoice.app.model.MediaType
+import com.chefvoice.app.model.Meal
 import com.chefvoice.app.model.Recipe
 import com.chefvoice.app.util.RecipeView
 import java.io.File
@@ -84,6 +90,35 @@ class RenderScreensTest {
         snap("$prefix-cook-along-1")
         compose.onNodeWithText("Next step").performClick()
         snap("$prefix-cook-along-2")
+        // The library with something in it, a recipe page and the meal plan.
+        val photo = File(compose.activity.filesDir, "render.png").also { file ->
+            val picture = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(196, 104, 58)) }
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val full = pasta.copy(
+            id = "render-full", description = "A quick dinner for two.", tags = listOf("Pasta", "Weeknight"),
+            prepTimeMinutes = 10, cookTimeMinutes = 20,
+            media = listOf(
+                MediaAttachment(id = "m1", path = photo.absolutePath, type = MediaType.IMAGE),
+                MediaAttachment(id = "m2", path = photo.absolutePath, type = MediaType.IMAGE)
+            )
+        )
+        compose.runOnUiThread {
+            appState.cookingRecipe = null
+            appState.saveRecipe(pasta.copy(id = "render-plain", title = "Slow-cooked beans"))
+            appState.saveRecipe(full)
+            appState.planRecipe(full, java.time.LocalDate.now(), Meal.DINNER)
+        }
+        compose.waitForIdle()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasContentDescription("Recipes", substring = true)).performClick()
+        snap("$prefix-library-full")
+        compose.runOnUiThread { appState.openRecipe(full); appState.setIngredientGathered(full.id, full.ingredients[0].id, true) }
+        snap("$prefix-recipe")
+        // First: the photo pager inside the page scrolls too.
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Add to shopping list"))
+        snap("$prefix-recipe-ingredients")
+        compose.runOnUiThread { appState.closeRecipe(); appState.showMealPlan = true }
+        snap("$prefix-meal-plan")
     }
 
     @Test

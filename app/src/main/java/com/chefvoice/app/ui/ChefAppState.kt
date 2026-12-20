@@ -37,7 +37,11 @@ import com.chefvoice.app.model.ProEntitlement
 import com.chefvoice.app.model.ProTierLimits
 import com.chefvoice.app.model.Recipe
 import com.chefvoice.app.model.RecipeCollection
+import com.chefvoice.app.model.Meal
+import com.chefvoice.app.model.MealPlanEntry
 import com.chefvoice.app.model.ShoppingItem
+import com.chefvoice.app.util.MealPlanner
+import java.time.LocalDate
 import com.chefvoice.app.model.RecipeComment
 import com.chefvoice.app.model.stableStepIds
 import com.chefvoice.app.util.RecipeBackup
@@ -72,6 +76,7 @@ class ChefAppState(context: Context) {
     val recipes = mutableStateListOf<Recipe>()
     val collections = mutableStateListOf<RecipeCollection>()
     val shoppingItems = mutableStateListOf<ShoppingItem>()
+    val mealPlan = mutableStateListOf<MealPlanEntry>()
     val cloudRecipes = mutableStateListOf<Recipe>()
     val comments = mutableStateListOf<RecipeComment>()
     val conversations = mutableStateListOf<DirectConversation>()
@@ -129,6 +134,20 @@ class ChefAppState(context: Context) {
     fun recipeViewFor(recipe: Recipe): RecipeView =
         recipeView.takeIf { it.recipeId == recipe.id } ?: RecipeView.asWritten(recipe)
     var showShoppingList by mutableStateOf(false)
+    var showMealPlan by mutableStateOf(false)
+    var mealPlanMessage by mutableStateOf("")
+
+    /**
+     * Ingredients ticked off while cooking, per recipe. Held for as long as the app runs and no
+     * longer: they say "already in the bowl", which is only ever true of today's cooking.
+     */
+    private val gathered = mutableStateMapOf<String, Set<String>>()
+    fun gatheredIngredients(recipeId: String): Set<String> = gathered[recipeId].orEmpty()
+    fun setIngredientGathered(recipeId: String, ingredientId: String, done: Boolean) {
+        val current = gatheredIngredients(recipeId)
+        gathered[recipeId] = if (done) current + ingredientId else current - ingredientId
+    }
+    fun clearGathered(recipeId: String) { gathered.remove(recipeId) }
     var activeCollectionId by mutableStateOf("")
     var shoppingMessage by mutableStateOf("")
 
@@ -339,6 +358,7 @@ class ChefAppState(context: Context) {
         recipes.addAll(repository.loadRecipes())
         collections.addAll(repository.loadCollections())
         shoppingItems.addAll(repository.loadShoppingItems())
+        mealPlan.addAll(MealPlanner.prune(repository.loadMealPlan(), LocalDate.now()))
         localLikedIds.addAll(repository.loadLikedIds())
         // Reclaim media and cooking audio from abandoned sessions and deleted
         // recipes. Off the main thread: this touches the filesystem.
@@ -843,7 +863,7 @@ class ChefAppState(context: Context) {
 
     fun startConversationWithChef(targetUid: String, targetName: String) {
         if (messageBusy) return
-        if (!cloudConfigured) { cloudMessage = "Connect Firebase before messaging chefs."; return }
+        if (!cloudConfigured) { cloudMessage = "Messages are not available in this build."; return }
         if (!isSignedIn) { cloudMessage = "Sign in on Profile before messaging chefs."; return }
         if (targetUid.isBlank() || targetUid == signedInUserId) { cloudMessage = "Choose another Community chef to message."; return }
         if (isUserBlocked(targetUid)) { cloudMessage = "You blocked this chef. Unblock them from your existing conversation before sending new private messages."; return }
@@ -980,7 +1000,7 @@ class ChefAppState(context: Context) {
     fun startLive(title: String, tags: List<String> = emptyList()) {
         if (liveBusy) return
         if (!cloudConfigured) {
-            cloudMessage = "Connect Firebase before starting a real member live session."
+            cloudMessage = "Live is not available in this build."
             return
         }
         if (!isSignedIn) {
@@ -1523,7 +1543,7 @@ class ChefAppState(context: Context) {
             return
         }
         if (!cloudConfigured) {
-            secondPassMessage = "Connect Firebase before running ChefVoice Review."
+            secondPassMessage = "ChefVoice Review is not available in this build."
             return
         }
         if (!isSignedIn) {
@@ -1541,7 +1561,7 @@ class ChefAppState(context: Context) {
         }
                 val audioPath = secondPassAudioPath(recipe)
         if (audioPath == null) {
-            secondPassMessage = "No original full cooking-session audio is stored locally for this recipe."
+            secondPassMessage = "The recording for this recipe is not on this phone, so it cannot be checked again."
             return
         }
 
@@ -1711,7 +1731,7 @@ class ChefAppState(context: Context) {
             return
         }
         if (!cloudConfigured) {
-            cloudMessage = "Connect to Firebase before deleting a cloud recipe. ChefVoice kept the local copy."
+            cloudMessage = "You need to be online to delete a published recipe. It is still on this phone."
             return
         }
         if (!isSignedIn) {
@@ -1771,7 +1791,7 @@ class ChefAppState(context: Context) {
         selectedRecipe = localPublished
 
         if (!cloudConfigured) {
-            cloudMessage = "Saved as public on this device. Connect Firebase to publish it to other members."
+            cloudMessage = "Saved on this phone. Publishing is not available in this build."
             return
         }
         if (!isSignedIn) {
@@ -1802,7 +1822,7 @@ class ChefAppState(context: Context) {
             return
         }
         if (!cloudConfigured) {
-            cloudMessage = "Connect to Firebase before unpublishing a cloud recipe. ChefVoice kept it marked public on this phone."
+            cloudMessage = "You need to be online to unpublish this recipe. It is still public."
             return
         }
         if (!isSignedIn) {
@@ -2214,7 +2234,63 @@ class ChefAppState(context: Context) {
         shoppingMessage = ""
     }
 
-    fun openRecipeImport() {
+    // ---- Meal plan ------------------------------------------------------------
+    // Local to this phone for the same reasons collections and the shopping list are.
+
+    /** A planned recipe as it is now, or null once it has left the library and the cookbook. */
+    fun plannedRecipe(entry: MealPlanEntry): Recipe? =
+        recipes.firstOrNull { it.id == entry.recipeId } ?: cloudRecipes.firstOrNull { it.id == entry.recipeId }
+
+    fun planRecipe(recipe: Recipe, day: LocalDate, meal: Meal) {
+        mealPlan.add(
+            MealPlanEntry(
+                date = day.toString(),
+                meal = meal,
+                recipeId = recipe.id,
+                recipeTitle = recipe.title.ifBlank { "Untitled recipe" },
+                // Planned for the number of people the chef has the recipe set to on screen.
+                servings = recipeViewFor(recipe).servings
+            )
+        )
+        persistMealPlan()
+    }
+
+    fun removePlanned(entryId: String) {
+        if (mealPlan.removeAll { it.id == entryId }) persistMealPlan()
+    }
+
+    /** Puts everything still to be cooked in [week] on the shopping list, each plan once only. */
+    fun shopForWeek(week: List<LocalDate>, today: LocalDate = LocalDate.now()) {
+        val waiting = MealPlanner.toShop(mealPlan.toList(), week, today)
+        var added = 0
+        waiting.forEach { entry ->
+            val recipe = plannedRecipe(entry)?.takeIf { it.ingredients.isNotEmpty() } ?: return@forEach
+            addRecipeToShoppingList(recipe, entry.servings.toDouble() / recipe.servings.coerceAtLeast(1))
+            val index = mealPlan.indexOfFirst { it.id == entry.id }
+            if (index >= 0) mealPlan[index] = entry.copy(shopped = true)
+            added++
+        }
+        shoppingMessage = ""
+        if (added > 0) persistMealPlan()
+        val left = waiting.size - added
+        mealPlanMessage = when {
+            waiting.isEmpty() -> "Everything planned from today on is already on your shopping list."
+            added == 0 -> "Those recipes have no ingredients to add."
+            else -> "Added the ingredients for $added meal${if (added == 1) "" else "s"}." +
+                if (left > 0) " $left had none to add." else ""
+        }
+    }
+
+    private fun persistMealPlan() {
+        repository.saveMealPlan(mealPlan.toList())
+    }
+
+    /** The link the import screen opens with, when one was shared into ChefVoice. */
+    var recipeImportAddress by mutableStateOf("")
+        private set
+
+    fun openRecipeImport(address: String = "") {
+        recipeImportAddress = address
         recipeImportMessage = ""
         showRecipeImport = true
     }

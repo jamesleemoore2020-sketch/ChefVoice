@@ -200,7 +200,7 @@ class PrivateBackupTest {
         // recipe from this phone only and leave the backup behind to be offered back.
         state.deleteRecipe(Recipe(id = "r-del", title = "Stew"))
         assertTrue(state.recipes.any { it.id == "r-del" })
-        assertTrue(state.cloudMessage, state.cloudMessage.contains("Connect to Firebase"))
+        assertTrue(state.cloudMessage, state.cloudMessage.contains("You need to be online"))
         state.close()
     }
 }

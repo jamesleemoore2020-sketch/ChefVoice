@@ -1,4 +1,18 @@
-# Outage audit fixes — 2026-12-19 (PWA 0.5.22 / Android 0.11.21)
+# Kitchen redesign — 2026-12-19 (PWA 0.5.23 / Android 0.11.22)
+
+Writeup: `KITCHEN_REDESIGN_0.5.23_0.11.22.md`. Branch `claude/website-app-audit-0aec1d`.
+**Nothing deployed:** PWA 0.5.22 is still live, and Android 0.11.22 is built and signed but not yet
+checked on a phone or uploaded. Release order: phone check, `DEPLOY_PWA.cmd`, then Play. They do not
+depend on each other, and no backend piece changed.
+
+- Android: icon set, scrolling Recipes page with search, large photos, ingredient ticks, meal plan,
+  recipe links shared in from a browser, simpler Create and Profile.
+- PWA: recipe search, ingredient ticks, tab icons; private recipes now show their own photos.
+
+Tests: PWA 383 / 0, jsdom 74 / 35 / 18 / 56, e2e 35 / 0, Android 291 / 0 (2 skipped), notification
+gates 122 / 0, billing 17 / 0. Parser, corpus, rules, Functions, Live and App Check untouched.
+
+# Previous — Outage audit fixes — 2026-12-19 (PWA 0.5.22 / Android 0.11.21)
 
 Session handoff: `HANDOFF_2026-12-19_SESSION13.md`. Branch `claude/website-app-audit-0aec1d`, which continues `claude/audit-implementation-2026-09-29-38eea4`.
 Writeup: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`. **PWA 0.5.22 and all four functions codebases

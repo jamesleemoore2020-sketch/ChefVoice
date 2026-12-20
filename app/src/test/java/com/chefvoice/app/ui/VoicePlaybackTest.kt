@@ -92,7 +92,7 @@ class VoicePlaybackTest {
         openRecipe()
         press("Play Full cooking session")
         assertEquals(session, appState.playingVoice)
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertEquals("", appState.playingVoice)
     }
@@ -101,8 +101,8 @@ class VoicePlaybackTest {
     fun openingTheCookAlongStopsTheRecipeScreensRecording() {
         openRecipe()
         press("Play Full cooking session")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("🍳 Cook this recipe"))
-        compose.onNodeWithText("🍳 Cook this recipe").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cook this recipe"))
+        compose.onNodeWithText("Cook this recipe").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("STEP 1 OF 2").assertIsDisplayed()
         assertEquals("", appState.playingVoice)
@@ -121,7 +121,7 @@ class VoicePlaybackTest {
         compose.onNodeWithContentDescription("Play chef's voice").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(session, appState.playingVoice)
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertEquals("", appState.playingVoice)
     }

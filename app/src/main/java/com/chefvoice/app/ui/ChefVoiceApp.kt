@@ -50,6 +50,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -57,6 +70,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,6 +112,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -170,6 +192,7 @@ import com.chefvoice.app.voice.CookingSessionCapture
 import com.chefvoice.app.util.CookCommand
 import com.chefvoice.app.importer.RecipeUrl
 import com.chefvoice.app.util.MeasurementSystem
+import com.chefvoice.app.util.RecipeSearch
 import com.chefvoice.app.util.RecipeView
 import com.chefvoice.app.util.CookCommands
 import com.chefvoice.app.util.StepIngredients
@@ -185,14 +208,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private enum class Tab(val label: String, val glyph: String) {
-    LIBRARY("Recipes", "🍳"),
-    CREATE("Create", "🎙"),
-    COMMUNITY("Community", "🌎"),
-    MESSAGES("Messages", "✉"),
-    NOTIFICATIONS("Notifications", "🔔"),
-    LIVE("Live", "🔴"),
-    PROFILE("Profile", "👤")
+private enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon) {
+    LIBRARY("Recipes", Icons.AutoMirrored.Outlined.MenuBook, Icons.AutoMirrored.Rounded.MenuBook),
+    CREATE("Create", Icons.Outlined.Mic, Icons.Rounded.Mic),
+    COMMUNITY("Community", Icons.Outlined.Groups, Icons.Rounded.Groups),
+    MESSAGES("Messages", Icons.Rounded.Mail),
+    NOTIFICATIONS("Notifications", Icons.Rounded.Notifications),
+    LIVE("Live", Icons.Outlined.Sensors, Icons.Rounded.Sensors),
+    PROFILE("Profile", Icons.Outlined.Person, Icons.Rounded.Person)
 }
 
 private val AndroidPrimaryTabs = listOf(Tab.LIBRARY, Tab.CREATE, Tab.COMMUNITY, Tab.LIVE, Tab.PROFILE)
@@ -310,6 +333,9 @@ fun ChefVoiceApp(
     onLiveNotificationConsumed: (String) -> Unit = {},
     pendingNotificationEventId: String = "",
     onNotificationEventConsumed: (String) -> Unit = {},
+    // Text another app shared into ChefVoice, which should hold a link to a recipe page.
+    pendingSharedText: String = "",
+    onSharedTextConsumed: () -> Unit = {},
     // True while the screen is dark (Blackout, or the black brand cover), so MainActivity can
     // match the system bar icons and window background to the app rather than to the phone.
     onDarkThemeChange: (Boolean) -> Unit = {},
@@ -332,6 +358,9 @@ fun ChefVoiceApp(
     var showBrandCover by remember { mutableStateOf(true) }
     var showHostExitDialog by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    // Keeps each tab's scroll position while a recipe is open on top of it, so Back returns to
+    // the same card instead of the top of the list.
+    val tabStates = rememberSaveableStateHolder()
 
     fun navigateTab(next: Tab, rememberCurrent: Boolean = true) {
         if (next == tab) return
@@ -352,13 +381,14 @@ fun ChefVoiceApp(
             appState.selectedChefUid.isNotBlank() -> appState.closeChefProfile()
             appState.selectedLiveSession != null && hostingActiveLive -> showHostExitDialog = true
             appState.selectedLiveSession != null -> appState.closeLiveSession()
+            appState.showMealPlan -> appState.showMealPlan = false
             tabHistory.isNotEmpty() -> tab = tabHistory.removeAt(tabHistory.lastIndex)
         }
     }
 
     BackHandler(
         enabled = appState.showShoppingList || appState.showRecipeImport || appState.cookingRecipe != null || appState.selectedConversation != null || appState.selectedRecipe != null ||
-            appState.selectedChefUid.isNotBlank() || appState.selectedLiveSession != null || tabHistory.isNotEmpty()
+            appState.selectedChefUid.isNotBlank() || appState.selectedLiveSession != null || appState.showMealPlan || tabHistory.isNotEmpty()
     ) { requestAppBack() }
 
     val liveSafetyScope = rememberCoroutineScope()
@@ -430,6 +460,21 @@ fun ChefVoiceApp(
         onNotificationEventConsumed(pendingNotificationEventId)
     }
 
+    // Opening the import screen takes Create, the cook-along or a Live off the screen, and with it
+    // an unsaved recipe, a running timer or the broadcast. A shared link waits for those instead.
+    val busyWith = when {
+        appState.selectedLiveSession != null -> "the Live"
+        appState.cookingRecipe != null -> "cooking"
+        tab == Tab.CREATE -> "the recipe you are creating"
+        else -> ""
+    }
+    var sharedLinkNoticeClosed by remember(pendingSharedText) { mutableStateOf(false) }
+    LaunchedEffect(pendingSharedText, busyWith) {
+        if (pendingSharedText.isBlank() || busyWith.isNotBlank()) return@LaunchedEffect
+        appState.openRecipeImport(pendingSharedText)
+        onSharedTextConsumed()
+    }
+
     MaterialTheme(colorScheme = if (blackoutMode) ChefVoiceBlackoutColorScheme else ChefVoiceColorScheme) {
         Surface(Modifier.fillMaxSize()) {
             if (showBrandCover) {
@@ -453,6 +498,7 @@ fun ChefVoiceApp(
                     onDismissMessage = appState::dismissShoppingMessage
                 )
                 appState.showRecipeImport -> RecipeImportScreen(
+                    initialAddress = appState.recipeImportAddress,
                     busy = appState.recipeImportBusy,
                     message = appState.recipeImportMessage,
                     onImport = appState::importRecipeFromUrl,
@@ -543,7 +589,12 @@ fun ChefVoiceApp(
                         shoppingMessage = appState.shoppingMessage,
                         onDismissShoppingMessage = appState::dismissShoppingMessage,
                         importNotice = if (appState.importNoticeRecipeId == recipe.id) appState.importNotice else "",
-                        onDismissImportNotice = appState::dismissImportNotice
+                        onDismissImportNotice = appState::dismissImportNotice,
+                        gathered = appState.gatheredIngredients(recipe.id),
+                        onGathered = { id, done -> appState.setIngredientGathered(recipe.id, id, done) },
+                        onClearGathered = { appState.clearGathered(recipe.id) },
+                        canPlan = appState.isOwned(recipe) || appState.isBookmarked(recipe.id),
+                        onPlan = { day, meal -> appState.planRecipe(recipe, day, meal) }
                     )
                 }
                 appState.selectedChefUid.isNotBlank() -> PublicChefProfileScreen(
@@ -588,6 +639,19 @@ fun ChefVoiceApp(
                     onComment = appState::addLiveComment,
                     onReact = appState::reactLive
                 )
+                appState.showMealPlan -> MealPlanScreen(
+                    entries = appState.mealPlan,
+                    recipes = (appState.recipes + appState.bookmarkedRecipes()).distinctBy { it.id },
+                    recipeFor = appState::plannedRecipe,
+                    message = appState.mealPlanMessage,
+                    onDismissMessage = { appState.mealPlanMessage = "" },
+                    onBack = { appState.showMealPlan = false },
+                    onPlan = appState::planRecipe,
+                    onRemove = appState::removePlanned,
+                    onOpen = appState::openRecipe,
+                    onShop = appState::shopForWeek,
+                    onOpenShoppingList = { appState.showShoppingList = true }
+                )
                 else -> Scaffold(
                     // The root Box above already applies safeDrawing, so Scaffold
                     // must not add the same padding a second time.
@@ -604,7 +668,7 @@ fun ChefVoiceApp(
                         )
                     }
                 ) { padding ->
-                    Box(Modifier.padding(padding)) {
+                    EnterFade(tab, Modifier.padding(padding)) { tabStates.SaveableStateProvider(tab.name) {
                         when (tab) {
                             Tab.LIBRARY -> LibraryScreen(
                                 recipes = appState.recipesInCollection(appState.activeCollectionId),
@@ -616,7 +680,8 @@ fun ChefVoiceApp(
                                 onDeleteCollection = appState::deleteCollection,
                                 shoppingUncheckedCount = appState.shoppingUncheckedCount,
                                 onShoppingList = { appState.showShoppingList = true },
-                                onImport = appState::openRecipeImport,
+                                onImport = { appState.openRecipeImport() },
+                                onMealPlan = { appState.mealPlanMessage = ""; appState.showMealPlan = true },
                                 onOpen = appState::openRecipe,
                                 onCreate = { navigateTab(Tab.CREATE) },
                                 onCommunity = { navigateTab(Tab.COMMUNITY) },
@@ -782,7 +847,7 @@ fun ChefVoiceApp(
                                 onCheckRestore = appState::checkRestorable
                             )
                         }
-                    }
+                    } }
                 }
             } }
         }
@@ -821,6 +886,15 @@ fun ChefVoiceApp(
                 dismissButton = { TextButton(onClick = { appState.dismissPurchaseProblem() }) { Text("Close") } }
             )
         }
+        if (pendingSharedText.isNotBlank() && busyWith.isNotBlank() && !sharedLinkNoticeClosed) {
+            AlertDialog(
+                onDismissRequest = { sharedLinkNoticeClosed = true },
+                title = { Text("Your link is waiting") },
+                text = { Text("ChefVoice will open it as soon as you leave $busyWith, so nothing you are doing is lost.") },
+                confirmButton = { TextButton(onClick = { sharedLinkNoticeClosed = true }) { Text("OK") } },
+                dismissButton = { TextButton(onClick = onSharedTextConsumed) { Text("Forget the link") } }
+            )
+        }
         if (showHostExitDialog) {
             AlertDialog(
                 onDismissRequest = { showHostExitDialog = false },
@@ -850,6 +924,7 @@ private fun LibraryScreen(
     shoppingUncheckedCount: Int,
     onShoppingList: () -> Unit,
     onImport: () -> Unit,
+    onMealPlan: () -> Unit,
     onOpen: (Recipe) -> Unit,
     onCreate: () -> Unit,
     onCommunity: () -> Unit,
@@ -859,41 +934,63 @@ private fun LibraryScreen(
     onRestore: () -> Unit = {},
     onDismissRestore: () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_brand),
-                contentDescription = "ChefVoice whisk microphone logo",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(64.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("ChefVoice", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("Your recipes, your cookbook.", style = MaterialTheme.typography.bodyLarge)
+    var query by rememberSaveable { mutableStateOf("") }
+    val searching = query.isNotBlank()
+    val shownRecipes = RecipeSearch.filter(recipes, query)
+    val shownCookbook = RecipeSearch.filter(cookbook, query)
+    // Everything scrolls, the welcome included: pinned buttons used to keep a third of the
+    // screen from the recipes.
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+            item(key = "welcome") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_launcher_brand),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("ChefVoice", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Your recipes, your cookbook.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) {
-            Text("🎙 Create a recipe")
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
-            Text("🔗 Import from a web address")
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onShoppingList, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                if (shoppingUncheckedCount > 0) "🛒 Shopping list · $shoppingUncheckedCount to buy"
-                else "🛒 Shopping list"
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            item(key = "capture") { CaptureInvitation(onCreate) }
+            item(key = "shortcuts") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionTile(Icons.Rounded.Link, "Import", "Import from a web address", Modifier.weight(1f), onClick = onImport)
+                    ActionTile(
+                        Icons.Rounded.ShoppingCart,
+                        if (shoppingUncheckedCount > 0) "$shoppingUncheckedCount to buy" else "Shopping",
+                        if (shoppingUncheckedCount > 0) "Shopping list, $shoppingUncheckedCount to buy" else "Shopping list",
+                        Modifier.weight(1f),
+                        onClick = onShoppingList
+                    )
+                    ActionTile(Icons.Rounded.CalendarMonth, "Meal plan", "Meal plan", Modifier.weight(1f), onClick = onMealPlan)
+                }
+            }
+            if (recipes.isNotEmpty() || cookbook.isNotEmpty() || searching) {
+                item(key = "search") {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search recipes or ingredients") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = if (!searching) null else {
+                            { IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") } }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(28.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
             if (restoreOfferCount > 0 || restoreRunning) {
                 item {
                     RestoreOfferCard(
@@ -915,19 +1012,18 @@ private fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (activeCollectionId.isBlank()) {
-                            Button(onClick = { }) { Text("All") }
-                        } else {
-                            OutlinedButton(onClick = { onSelectCollection("") }) { Text("All") }
-                        }
+                        FilterChip(selected = activeCollectionId.isBlank(), onClick = { onSelectCollection("") }, label = { Text("All") })
                         collections.forEach { collection ->
                             val selected = collection.id == activeCollectionId
                             if (selected) {
                                 var menuOpen by remember(collection.id) { mutableStateOf(false) }
                                 Box {
-                                    Button(onClick = { menuOpen = true }) {
-                                        Text("${collection.name} · ${collection.recipeIds.size}")
-                                    }
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { menuOpen = true },
+                                        label = { Text("${collection.name} · ${collection.recipeIds.size}") },
+                                        trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Collection options") }
+                                    )
                                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                         DropdownMenuItem(
                                             text = { Text("Show all recipes") },
@@ -942,9 +1038,11 @@ private fun LibraryScreen(
                                     }
                                 }
                             } else {
-                                OutlinedButton(onClick = { onSelectCollection(collection.id) }) {
-                                    Text("${collection.name} · ${collection.recipeIds.size}")
-                                }
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onSelectCollection(collection.id) },
+                                    label = { Text("${collection.name} · ${collection.recipeIds.size}") }
+                                )
                             }
                         }
                     }
@@ -970,14 +1068,21 @@ private fun LibraryScreen(
                         )
                     }
                 }
+            } else if (shownRecipes.isEmpty() && shownCookbook.isEmpty()) {
+                item { EmptyState("No match for “${query.trim()}”", "Try a recipe name, a tag or one of its ingredients.") }
+            } else if (shownRecipes.isEmpty()) {
+                item { Text("None of your own recipes match.") }
             } else {
-                items(recipes, key = { "local:${it.id}" }) { recipe ->
+                items(shownRecipes, key = { "local:${it.id}" }) { recipe ->
                     RecipeCard(recipe = recipe, onClick = { onOpen(recipe) })
                 }
             }
 
-            item { SectionTitle("Saved cookbook") }
+            if (!searching || shownCookbook.isNotEmpty()) item { SectionTitle("Saved cookbook") }
             when {
+                searching -> items(shownCookbook, key = { "cookbook:${it.id}" }) { recipe ->
+                    RecipeCard(recipe = recipe, onClick = { onOpen(recipe) })
+                }
                 !isSignedIn -> item {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1000,7 +1105,32 @@ private fun LibraryScreen(
                     RecipeCard(recipe = recipe, onClick = { onOpen(recipe) })
                 }
             }
-            item { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+/** The thing ChefVoice does that other recipe apps do not, and so the first thing on the screen. */
+@Composable
+private fun CaptureInvitation(onCreate: () -> Unit) {
+    Card(
+        onClick = onCreate,
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Create a recipe", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Cook and talk. ChefVoice writes it down.", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.width(14.dp))
+            Box(
+                Modifier.size(62.dp).background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(34.dp)) }
         }
     }
 }
@@ -1025,34 +1155,36 @@ private fun recipeTimeSummary(recipe: Recipe): String = buildList {
 
 @Composable
 private fun RecipeCard(recipe: Recipe, onClick: () -> Unit) {
+    val photo = recipe.media.firstOrNull()
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp)
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        Column {
-            recipe.media.firstOrNull()?.let { attachment ->
-                RecipeMediaBanner(
-                    attachment = attachment,
-                    modifier = Modifier.fillMaxWidth().height(145.dp)
-                )
+        if (photo != null) RecipeMediaBanner(photo, Modifier.fillMaxWidth().height(190.dp))
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Without a picture the card is a slim row, not a picture-sized gap.
+            if (photo == null) {
+                RecipeThumb(null, 56)
+                Spacer(Modifier.width(14.dp))
             }
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(recipe.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("${spokenCount(recipe.ingredients.size, "ingredient")} · ${spokenCount(recipe.steps.size, "step")} · Serves ${recipe.servings}")
-                        recipeTimeSummary(recipe).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                    if (recipe.isPublic) Text("🌎", modifier = Modifier.clearAndSetSemantics { contentDescription = "Published" })
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(recipe.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${spokenCount(recipe.ingredients.size, "ingredient")} · ${spokenCount(recipe.steps.size, "step")} · Serves ${recipe.servings}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                recipeTimeSummary(recipe).takeIf { it.isNotBlank() }?.let { IconText(Icons.Rounded.Schedule, it) }
+                if (photo != null && recipe.description.isNotBlank()) {
+                    Text(recipe.description, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (recipe.description.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(recipe.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (recipe.voiceClips.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("🎧 Includes ${recipe.voiceClips.size} original chef voice clip${if (recipe.voiceClips.size == 1) "" else "s"}")
-                }
+                if (recipe.voiceClips.isNotEmpty()) IconText(Icons.Rounded.Headphones, "Hear the chef")
+            }
+            if (recipe.isPublic) {
+                Spacer(Modifier.width(10.dp))
+                Icon(Icons.Rounded.Public, contentDescription = "Published", tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -1060,13 +1192,7 @@ private fun RecipeCard(recipe: Recipe, onClick: () -> Unit) {
 
 @Composable
 private fun RecipeMediaBanner(attachment: MediaAttachment, modifier: Modifier = Modifier) {
-    ChefAsyncImage(
-        model = mediaModel(attachment),
-        contentDescription = "Recipe media",
-        modifier = modifier
-    ) {
-        Text(if (attachment.type == MediaType.VIDEO) "🎬 Video" else "📷 Photo")
-    }
+    MediaPicture(attachment, "Recipe media", modifier)
 }
 
 /**
@@ -1084,7 +1210,7 @@ private fun HeartBurstOverlay(trigger: Int, modifier: Modifier = Modifier) {
         alpha.animateTo(0f, tween(300))
     }
     // Decoration only: the Like button beside it is what TalkBack announces.
-    Text("❤", color = Color.White.copy(alpha = alpha.value), style = MaterialTheme.typography.displayLarge, modifier = modifier.clearAndSetSemantics { })
+    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White.copy(alpha = alpha.value), modifier = modifier.size(96.dp))
 }
 
 // CreateRecipeScreen was one long scrolling flow covering capture, details,
@@ -1351,36 +1477,38 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                     CreateRecipeStep.CAPTURE -> {
                         item {
                             Text("Create recipe", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            Text("Cook, talk, and let ChefVoice build the first draft while keeping the creator's real voice.")
+                            Text("Cook and talk. ChefVoice writes the first draft.")
                         }
 
                         item {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                shape = RoundedCornerShape(18.dp)
+                                shape = RoundedCornerShape(26.dp)
                             ) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(if (isSessionCapturing) "🔴 LIVE COOKING CAPTURE" else "🎙 Cook & capture", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                        if (isSessionCapturing) Text("Listening")
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    CaptureMicButton(
+                                        listening = isSessionCapturing,
+                                        enabled = !isRecording && !isProcessingSession,
+                                        label = when {
+                                            isProcessingSession -> "Writing your recipe…"
+                                            isSessionCapturing -> "Finish & build recipe"
+                                            else -> "Start cooking"
+                                        }
+                                    ) {
+                                        if (isSessionCapturing) {
+                                            finishCookingCapture()
+                                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                            startCookingCapture()
+                                        } else {
+                                            sessionPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
                                     }
-                                    Text(captureStatus)
-                                    Text(
-                                        if (sessionCapture.savesFullSessionVoice)
-                                            "On Android 13+, ChefVoice saves the microphone session as your original chef voice and feeds that same audio to compatible speech recognition services."
-                                        else
-                                            "This Android version can continuously transcribe, but full-session voice saving uses Android 13+; manual voice clips remain available below.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Text(
-                                        "Speak naturally: “you add 2 teaspoons of salt,” “add salt and pepper,” or “then sauté the garlic.” ChefVoice now joins recognition segments back together and waits for late speech results before building the draft.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                                    Text(captureStatus, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 
                                     if (sessionTranscript.isNotEmpty() || livePartial.isNotBlank()) {
                                         HorizontalDivider()
-                                        Text("Live transcript", fontWeight = FontWeight.SemiBold)
+                                        Text("What ChefVoice heard", fontWeight = FontWeight.SemiBold)
                                         sessionTranscript.takeLast(4).forEach { segment ->
                                             Text("${formatElapsed(segment.elapsedMs)}  ${segment.text}", style = MaterialTheme.typography.bodySmall)
                                         }
@@ -1388,29 +1516,22 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                                             Text("… $livePartial", style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
-
-                                    Button(
-                                        onClick = {
-                                            if (isSessionCapturing) {
-                                                finishCookingCapture()
-                                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                                startCookingCapture()
-                                            } else {
-                                                sessionPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            }
-                                        },
-                                        enabled = !isRecording && !isProcessingSession,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            when {
-                                                isProcessingSession -> "Structuring recipe…"
-                                                isSessionCapturing -> "⏹ Finish & build recipe"
-                                                else -> "🎙 Start cooking capture"
-                                            }
-                                        )
-                                    }
                                 }
+                            }
+                        }
+                        if (!isSessionCapturing) item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Say it the way you would to a friend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                listOf("Add 2 teaspoons of salt", "Then sauté the garlic", "Simmer for ten minutes").forEach {
+                                    IconText(Icons.Rounded.GraphicEq, "“$it”")
+                                }
+                                Text(
+                                    if (sessionCapture.savesFullSessionVoice) "Your voice is saved with the recipe, so you can always hear how you made it."
+                                    else "This phone can write down what you say, but cannot save a whole session's voice. You can still record voice notes in a later step.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text("Prefer to type? Tap Next.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1473,7 +1594,7 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                                     singleLine = true
                                 )
                             }
-                            Text("These are recipe summary times. Method-step timers stay exactly as captured.", style = MaterialTheme.typography.bodySmall)
+                            Text("Optional. Timers inside your steps are kept separately.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -1514,7 +1635,7 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                                 enabled = !isSessionCapturing,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("🎙 Dictate one ingredient")
+                                IconText(Icons.Rounded.Mic, "Dictate one ingredient")
                             }
                         }
 
@@ -1555,7 +1676,7 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                                     enabled = !isSessionCapturing,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("🎙 Dictate")
+                                    IconText(Icons.Rounded.Mic, "Dictate")
                                 }
                             }
                         }
@@ -1577,12 +1698,12 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                     CreateRecipeStep.MEDIA -> {
                         item { SectionTitle("Chef voice") }
                         item {
-                            Text("The creator's original voice stays with the recipe. Full cooking sessions appear here automatically on supported phones; you can also record focused voice notes.")
+                            Text("Your own voice stays with the recipe. A recorded cooking session appears here by itself, and you can add short voice notes.")
                         }
                         items(voiceClips, key = { it.id }) { clip ->
                             Card(Modifier.fillMaxWidth()) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("🎧 ${clip.label}", Modifier.weight(1f))
+                                    IconText(Icons.Rounded.Headphones, clip.label, Modifier.weight(1f))
                                     val playing = clip.path.isNotBlank() && clip.path == previewPlaying
                                     TextButton(
                                         onClick = { if (playing) previewPlayer.stop() else previewPlayer.play(clip.path) },
@@ -1612,7 +1733,7 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                                 enabled = !isSessionCapturing,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(if (isRecording) "⏹ Stop & save voice" else "🔴 Record chef voice note")
+                                IconText(if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic, if (isRecording) "Stop & save voice" else "Record a voice note")
                             }
                         }
 
@@ -1626,12 +1747,12 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                                     onClick = { cameraMode = ChefCameraMode.PHOTO },
                                     enabled = !isProcessingSession,
                                     modifier = Modifier.weight(1f)
-                                ) { Text("📷 Take photo") }
+                                ) { IconText(Icons.Rounded.PhotoCamera, "Take photo") }
                                 Button(
                                     onClick = { cameraMode = ChefCameraMode.VIDEO },
                                     enabled = !isSessionCapturing && !isRecording && !isProcessingSession,
                                     modifier = Modifier.weight(1f)
-                                ) { Text("🎬 Record video") }
+                                ) { IconText(Icons.Rounded.Videocam, "Record video") }
                             }
                         }
                         item {
@@ -1642,7 +1763,7 @@ private fun CreateRecipeScreen(authorName: String, onSaved: (Recipe) -> Unit) {
                                     )
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("🖼 Choose from phone") }
+                            ) { IconText(Icons.Rounded.Image, "Choose from phone") }
                         }
                         if (isSessionCapturing) {
                             item {
@@ -1815,17 +1936,10 @@ private fun IngredientRow(ingredient: Ingredient, onChange: (Ingredient) -> Unit
 private fun MediaPreview(attachment: MediaAttachment, onRemove: (() -> Unit)? = null) {
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChefAsyncImage(
-                model = mediaModel(attachment),
-                contentDescription = null,
-                modifier = Modifier.size(72.dp)
-            ) {
-                Text(if (attachment.type == MediaType.VIDEO) "🎬" else "📷", modifier = Modifier.clearAndSetSemantics { })
-            }
+            MediaPicture(attachment, null, Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (attachment.type == MediaType.VIDEO) "Video attached" else "Photo attached")
-                if (attachment.remoteUrl.isNotBlank()) Text("☁ Cloud", style = MaterialTheme.typography.bodySmall)
+                Text(if (attachment.type == MediaType.VIDEO) "Video" else "Photo")
             }
             if (attachment.type == MediaType.VIDEO) {
                 val context = LocalContext.current
@@ -1854,7 +1968,7 @@ private fun openVideo(context: android.content.Context, attachment: MediaAttachm
 }
 
 @Composable
-private fun CommunityBannerAction(icon: String, label: String, unreadCount: Int = 0, onClick: () -> Unit) {
+private fun CommunityBannerAction(icon: ImageVector, label: String, unreadCount: Int = 0, onClick: () -> Unit) {
     Box {
         IconButton(
             onClick = onClick,
@@ -1862,7 +1976,7 @@ private fun CommunityBannerAction(icon: String, label: String, unreadCount: Int 
                 .background(Color.Black.copy(alpha = 0.58f), CircleShape)
                 .semantics { contentDescription = if (unreadCount > 0) "$label, $unreadCount unread" else label }
         ) {
-            Text(icon, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics { })
+            Icon(icon, contentDescription = null, tint = Color.White)
         }
         if (unreadCount > 0) {
             Text(
@@ -1918,7 +2032,7 @@ private fun ChefVoiceNavigationBar(selected: Tab, communityUnread: Int, onSelect
                                 }
                             }
                         }
-                    ) { Text(item.glyph) }
+                    ) { Icon(if (selected == item) item.selectedIcon else item.icon, contentDescription = null) }
                 },
                 label = { Text(item.label, modifier = Modifier.clearAndSetSemantics { }) },
                 // Material draws the selected label in secondary; ChefVoice's red is 3.9:1 on
@@ -2005,12 +2119,12 @@ private fun CommunityScreen(
                         Text("Community", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     }
                     Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CommunityBannerAction(if (searchExpanded) "✕" else "🔍", if (searchExpanded) "Close search" else "Search") {
+                        CommunityBannerAction(if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search, if (searchExpanded) "Close search" else "Search") {
                             if (searchExpanded) { searchText = ""; appliedSearch = ""; onSearchChefs("") }
                             searchExpanded = !searchExpanded
                         }
-                        CommunityBannerAction("✉", "Messages", unreadMessageCount, onMessages)
-                        CommunityBannerAction("🔔", "Notifications", unreadNotificationCount, onNotifications)
+                        CommunityBannerAction(Icons.Rounded.Mail, "Messages", unreadMessageCount, onMessages)
+                        CommunityBannerAction(Icons.Rounded.Notifications, "Notifications", unreadNotificationCount, onNotifications)
                     }
                 }
             }
@@ -2045,7 +2159,7 @@ private fun CommunityScreen(
         if (!cloudConfigured) {
             item(key = "community-demo") {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Text("Demo mode · Connect Firebase for the real member feed.", Modifier.padding(12.dp))
+                    Text("Community is not available in this build.", Modifier.padding(12.dp))
                 }
             }
         }
@@ -2075,7 +2189,7 @@ private fun CommunityScreen(
                                         Text("${result.followerCount} follower${if (result.followerCount == 1L) "" else "s"}", style = MaterialTheme.typography.bodySmall)
                                     }
                                     if (profile.uid != signedInUserId && isSignedIn) {
-                                        TextButton(onClick = { onFollowChef(profile.uid) }) { Text(if (isFollowing(profile.uid)) "✓ Following" else "+ Follow") }
+                                        TextButton(onClick = { onFollowChef(profile.uid) }) { Text(if (isFollowing(profile.uid)) "Following" else "+ Follow") }
                                     }
                                 }
                             }
@@ -2117,7 +2231,7 @@ private fun CommunityScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                if (isBookmarked(recipe.id)) "★ Already saved" else "★ Save to cookbook",
+                                if (isBookmarked(recipe.id)) "Already saved" else "Save to cookbook",
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = swipeProgress),
                                 fontWeight = FontWeight.Bold
                             )
@@ -2160,7 +2274,7 @@ private fun CommunityScreen(
                         ) {
                             val hero = recipe.media.firstOrNull { it.type == MediaType.IMAGE } ?: recipe.media.firstOrNull()
                             if (hero != null) RecipeMediaBanner(hero, Modifier.fillMaxSize())
-                            else Box(Modifier.fillMaxSize().background(Color(0xFF6D4C3B)), contentAlignment = Alignment.Center) { Text("🍽️", style = MaterialTheme.typography.displayMedium, color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                            else Box(Modifier.fillMaxSize().background(Color(0xFF6D4C3B)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = Color.White, modifier = Modifier.size(64.dp)) }
                             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.16f)))
                             HeartBurstOverlay(heartTrigger, Modifier.align(Alignment.Center))
                             Row(
@@ -2187,12 +2301,12 @@ private fun CommunityScreen(
                                             onClick = { menuOpen = true },
                                             modifier = Modifier.background(Color.Black.copy(alpha = 0.58f), CircleShape)
                                                 .semantics { contentDescription = "More options" }
-                                        ) { Text("⋯", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clearAndSetSemantics { }) }
+                                        ) { Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = Color.White) }
                                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                            DropdownMenuItem(text = { Text("✉ Message chef") }, onClick = { menuOpen = false; onMessageChef(recipe.authorId, recipe.authorName) })
-                                            DropdownMenuItem(text = { Text("⚑ Report") }, onClick = { menuOpen = false; onReportRecipe(recipe) })
+                                            DropdownMenuItem(text = { IconText(Icons.Rounded.Mail, "Message chef") }, onClick = { menuOpen = false; onMessageChef(recipe.authorId, recipe.authorName) })
+                                            DropdownMenuItem(text = { IconText(Icons.Rounded.Flag, "Report") }, onClick = { menuOpen = false; onReportRecipe(recipe) })
                                             DropdownMenuItem(
-                                                text = { Text(if (isUserBlocked(recipe.authorId)) "Unblock chef" else "🚫 Block chef") },
+                                                text = { Text(if (isUserBlocked(recipe.authorId)) "Unblock chef" else "Block chef") },
                                                 onClick = { menuOpen = false; onToggleBlock(recipe.authorId) }
                                             )
                                         }
@@ -2211,7 +2325,7 @@ private fun CommunityScreen(
                                         Text(recipe.title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         val posted = relativeTime(recipe.createdAt)
                                         Text(
-                                            "${spokenCount(recipe.ingredients.size, "ingredient")} · 💬 ${formatCount(recipe.commentCount)}${if (posted.isNotBlank()) " · $posted" else ""}",
+                                            "${spokenCount(recipe.ingredients.size, "ingredient")} · ${spokenCount(recipe.commentCount, "comment")}${if (posted.isNotBlank()) " · $posted" else ""}",
                                             color = Color.White,
                                             style = MaterialTheme.typography.bodySmall,
                                             modifier = Modifier.clearAndSetSemantics {
@@ -2236,22 +2350,31 @@ private fun CommunityScreen(
                                             contentDescription = "Like, ${spokenCount(recipe.likes, "like")}"
                                             stateDescription = if (liked) "Liked" else "Not liked"
                                         }
-                                    ) { Text(if (liked) "♥ ${formatCount(recipe.likes)}" else "♡ ${formatCount(recipe.likes)}", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                    ) { Column(Modifier.clearAndSetSemantics { }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                        val pop by animateFloatAsState(if (liked) 1.18f else 1f, label = "like")
+                                        Icon(
+                                            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            contentDescription = null,
+                                            tint = if (liked) Color(0xFFFF8A80) else Color.White,
+                                            modifier = Modifier.size((24 * pop).dp)
+                                        )
+                                        Text(formatCount(recipe.likes), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                    } }
                                     TextButton(
                                         onClick = { onOpen(recipe) },
                                         modifier = Modifier.semantics { contentDescription = "Open recipe and comments, ${spokenCount(recipe.commentCount, "comment")}" }
-                                    ) { Text("💬", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                    ) { Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, tint = Color.White) }
                                     TextButton(
                                         onClick = { shareRecipe(context, recipe) },
                                         modifier = Modifier.semantics { contentDescription = "Share recipe" }
-                                    ) { Text("📤", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                    ) { Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White) }
                                     TextButton(
                                         onClick = { onBookmark(recipe) },
                                         modifier = Modifier.semantics {
                                             contentDescription = "Save to cookbook"
                                             stateDescription = if (saved) "Saved" else "Not saved"
                                         }
-                                    ) { Text(if (saved) "★" else "☆", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                    ) { Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, contentDescription = null, tint = if (saved) Color(0xFFFFCE87) else Color.White) }
                                 }
                             }
                         }
@@ -2474,13 +2597,13 @@ internal fun NotificationsScreen(
                 ) {
                     items(notifications, key = { it.id }) { notification ->
                         val glyph = when (notification.type) {
-                            "message" -> "✉"
-                            "comment" -> "💬"
-                            "like" -> "♥"
-                            "live" -> "🔴"
-                            "follow" -> "👨‍🍳"
-                            "reply" -> "↩"
-                            else -> "🔔"
+                            "message" -> Icons.Rounded.Mail
+                            "comment" -> Icons.Rounded.ChatBubble
+                            "like" -> Icons.Rounded.Favorite
+                            "live" -> Icons.Rounded.Sensors
+                            "follow" -> Icons.Rounded.PersonAdd
+                            "reply" -> Icons.AutoMirrored.Rounded.Reply
+                            else -> Icons.Rounded.Notifications
                         }
                         // Swiping either way clears the row. The dismiss is driven off
                         // the settled value rather than vetoed in confirmValueChange,
@@ -2510,9 +2633,8 @@ internal fun NotificationsScreen(
                         ) {
                             Card(Modifier.fillMaxWidth().clickable { onOpen(notification) }) {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                                    // The title already says what happened; read aloud, the glyph
-                                    // was only its Unicode name in front of it.
-                                    Text(glyph, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics { })
+                                    // The title already says what happened, so the icon is not read out.
+                                    Icon(glyph, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2538,12 +2660,7 @@ internal fun NotificationsScreen(
                                         onClick = { onDismiss(notification) },
                                         modifier = Modifier.semantics { contentDescription = "Clear notification" }
                                     ) {
-                                        Text(
-                                            "✕",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.clearAndSetSemantics { }
-                                        )
+                                        Icon(Icons.Rounded.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -2605,7 +2722,7 @@ private fun ConversationScreen(
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(conversation.displayNameFor(currentUserId), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            navigationIcon = { BackButton(onBack) },
             actions = {
                 TextButton(
                     enabled = !messageBusy,
@@ -2728,7 +2845,7 @@ private fun LiveHubScreen(
         Text("Chefs you follow are shown first. Follow once and ChefVoice can alert you when they go Live.")
         Spacer(Modifier.height(10.dp))
         if (!cloudConfigured) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) { Text("Firebase connection required for Live.", Modifier.padding(14.dp)) }
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) { Text("Live is not available in this build.", Modifier.padding(14.dp)) }
         } else if (!isSignedIn) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2742,7 +2859,7 @@ private fun LiveHubScreen(
                     Text("Start a Live", fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = title, onValueChange = { title = it.take(80) }, label = { Text("What are you cooking?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(value = tagsText, onValueChange = { tagsText = it }, label = { Text("Tags, e.g. italian, baking") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(enabled = !liveBusy, onClick = { onStartLive(title, parseTagsInput(tagsText)) }, modifier = Modifier.fillMaxWidth()) { Text(if (liveBusy) "Starting…" else "🔴 Go Live") }
+                    Button(enabled = !liveBusy, onClick = { onStartLive(title, parseTagsInput(tagsText)) }, modifier = Modifier.fillMaxWidth()) { Text(if (liveBusy) "Starting…" else "Go Live") }
                 }
             }
         }
@@ -2769,7 +2886,7 @@ private fun LiveHubScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f).clickable { onChefProfile(session.hostId) }) {
                                     Text(profile?.displayName?.ifBlank { session.hostName } ?: session.hostName, fontWeight = FontWeight.Bold)
-                                    Text(if (session.hostId == signedInUserId) "You · 🔴 LIVE" else if (isFollowing(session.hostId)) "Following · 🔴 LIVE" else "View Chef Profile · 🔴 LIVE", style = MaterialTheme.typography.bodySmall)
+                                    Text(if (session.hostId == signedInUserId) "You · LIVE" else if (isFollowing(session.hostId)) "Following · LIVE" else "View Chef Profile · LIVE", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                             Text(session.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -2814,7 +2931,7 @@ private fun LiveRoomScreen(
     val isLive = session.status == "LIVE"
     val hostStarting = isHost && session.status == "STARTING"
     Scaffold(topBar = {
-        TopAppBar(title = { Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }, actions = { if (isHost && (isLive || hostStarting)) TextButton(enabled = !liveBusy, onClick = onEnd) { Text("End") } })
+        TopAppBar(title = { Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { BackButton(onBack) }, actions = { if (isHost && (isLive || hostStarting)) TextButton(enabled = !liveBusy, onClick = onEnd) { Text("End") } })
     }) { padding ->
         LazyColumn(modifier = Modifier.padding(padding).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
@@ -2838,14 +2955,14 @@ private fun LiveRoomScreen(
                             Spacer(Modifier.width(7.dp))
                             Column {
                                 Text(hostProfile?.displayName?.ifBlank { session.hostName } ?: session.hostName, color = Color.White, fontWeight = FontWeight.Bold)
-                                Text(if (isLive) "🔴 LIVE" else "ENDED", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                Text(if (isLive) "LIVE" else "ENDED", color = Color.White, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         if (canFollow) {
                             TextButton(
                                 onClick = onFollow,
                                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(22.dp))
-                            ) { Text(if (isFollowing) "✓ Following" else "+ Follow", color = Color.White, fontWeight = FontWeight.Bold) }
+                            ) { Text(if (isFollowing) "Following" else "+ Follow", color = Color.White, fontWeight = FontWeight.Bold) }
                         }
                         if (isHost) {
                             Column(
@@ -2981,7 +3098,12 @@ private fun RecipeDetailScreen(
     shoppingMessage: String,
     onDismissShoppingMessage: () -> Unit,
     importNotice: String,
-    onDismissImportNotice: () -> Unit
+    onDismissImportNotice: () -> Unit,
+    gathered: Set<String>,
+    onGathered: (String, Boolean) -> Unit,
+    onClearGathered: () -> Unit,
+    canPlan: Boolean,
+    onPlan: (java.time.LocalDate, com.chefvoice.app.model.Meal) -> Unit
 ) {
     // A recording started here stops when the chef leaves this recipe, for Cook or anywhere else.
     DisposableEffect(recipe.id) { onDispose { onStopVoice() } }
@@ -3002,6 +3124,12 @@ private fun RecipeDetailScreen(
     val measurementSystem = view.system
     var showCollectionPicker by remember(recipe.id) { mutableStateOf(false) }
     var showImportedPublishConfirm by remember(recipe.id) { mutableStateOf(false) }
+    var showPlanDialog by remember(recipe.id) { mutableStateOf(false) }
+    var plannedMessage by remember(recipe.id) { mutableStateOf("") }
+    val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
+    // The page shows its own large title; the bar takes over once that has scrolled away.
+    val titleInBar by remember(recipe.id) { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
     val servingFactor = view.factor(recipe)
     val shownIngredients = remember(recipe, view) { view.ingredients(recipe) }
     val context = LocalContext.current
@@ -3023,8 +3151,8 @@ private fun RecipeDetailScreen(
     }
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(recipe.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            title = { if (titleInBar) Text(recipe.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { BackButton(onBack) },
             actions = {
                 if (isOwned) TextButton(onClick = {
                     if (mediaEditMode) {
@@ -3033,14 +3161,16 @@ private fun RecipeDetailScreen(
                     }
                     mediaEditMode = !mediaEditMode
                 }) {
-                    Text(if (mediaEditMode) "Done" else "Edit recipe")
+                    if (mediaEditMode) Text("Done") else IconText(Icons.Rounded.Edit, "Edit")
                 }
             }
         )
     }) { padding ->
+        val recipeLevelMedia = recipe.media.filter { it.stepId.isBlank() }
         LazyColumn(
+            state = listState,
             modifier = Modifier.padding(padding).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (importNotice.isNotBlank()) {
                 // Shown until dismissed rather than as a passing status line: the chef
@@ -3056,28 +3186,86 @@ private fun RecipeDetailScreen(
                     }
                 }
             }
-            item {
-                if (recipe.description.isNotBlank()) Text(recipe.description, style = MaterialTheme.typography.bodyLarge)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("By ${recipe.authorName} · Serves ${recipe.servings}", Modifier.weight(1f))
-                    if (canFollow) {
-                        TextButton(onClick = onFollow) { Text(if (isFollowing) "Following" else "+ Follow") }
+            if (recipeLevelMedia.isNotEmpty() && !mediaEditMode) {
+                item(key = "hero") { RecipeHero(recipeLevelMedia, recipe.title) { openVideo(context, it) } }
+            }
+            item(key = "heading") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        recipe.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("By ${recipe.authorName}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (canFollow) {
+                            TextButton(onClick = onFollow) {
+                                IconText(if (isFollowing) Icons.Rounded.Check else Icons.Rounded.PersonAdd, if (isFollowing) "Following" else "Follow")
+                            }
+                        }
+                    }
+                    if (recipe.description.isNotBlank()) Text(recipe.description, style = MaterialTheme.typography.bodyLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FactChip(Icons.Rounded.Groups, "Serves ${recipe.servings}")
+                        if (recipe.prepTimeMinutes > 0) FactChip(Icons.Rounded.Schedule, "Prep ${recipeMinutesLabel(recipe.prepTimeMinutes)}")
+                        if (recipe.cookTimeMinutes > 0) FactChip(Icons.Rounded.LocalFireDepartment, "Cook ${recipeMinutesLabel(recipe.cookTimeMinutes)}")
+                        FactChip(Icons.Rounded.Restaurant, spokenCount(recipe.steps.size, "step"))
+                    }
+                    if (recipe.tags.isNotEmpty() && !mediaEditMode) {
+                        Text(recipe.tags.joinToString("   ") { "#$it" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (authorProfile != null && !isOwned) {
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "View chef profile") { onAuthorProfile() }) {
+                            ChefProfileSummaryCard(authorProfile)
+                        }
+                    }
+                    if (canMessage) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = onMessage, modifier = Modifier.weight(1f)) {
+                                IconText(Icons.Rounded.Mail, "Message chef", maxLines = 1)
+                            }
+                            TextButton(onClick = onReportRecipe) { Text("Report recipe", color = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
-                if (authorProfile != null && !isOwned) {
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.fillMaxWidth().clickable { onAuthorProfile() }) { ChefProfileSummaryCard(authorProfile) }
-                    TextButton(onClick = onAuthorProfile) { Text("View Chef Profile →") }
-                }
-                if (canMessage) {
-                    OutlinedButton(onClick = onMessage, modifier = Modifier.fillMaxWidth()) {
-                        Text("✉ Message ${recipe.authorName.ifBlank { "chef" }}")
+            }
+            if (!mediaEditMode) item(key = "actions") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionTile(
+                        if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (recipe.likes > 0) formatCount(recipe.likes) else "Like",
+                        "Like, ${spokenCount(recipe.likes, "like")}",
+                        Modifier.weight(1f),
+                        selected = isLiked,
+                        state = if (isLiked) "Liked" else "Not liked"
+                    ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLike() }
+                    if (recipe.authorId.isNotBlank()) ActionTile(
+                        if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        if (isBookmarked) "Saved" else "Save",
+                        "Save to cookbook",
+                        Modifier.weight(1f),
+                        selected = isBookmarked,
+                        state = if (isBookmarked) "Saved" else "Not saved"
+                    ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onBookmark() }
+                    ActionTile(Icons.Rounded.Share, "Share", "Share recipe", Modifier.weight(1f), onClick = onShare)
+                    if (canPlan) ActionTile(Icons.Rounded.CalendarMonth, "Plan", "Add to meal plan", Modifier.weight(1f)) { showPlanDialog = true }
+                    if (isOwned) {
+                        val inCollections = collections.filter { collectionIdsForRecipe.contains(it.id) }
+                        ActionTile(
+                            Icons.Rounded.Folder,
+                            "Collect",
+                            "Add to a collection",
+                            Modifier.weight(1f),
+                            selected = inCollections.isNotEmpty(),
+                            state = if (inCollections.isEmpty()) "In no collection" else "In " + inCollections.joinToString(", ") { it.name }
+                        ) { showCollectionPicker = true }
                     }
-                    TextButton(onClick = onReportRecipe, modifier = Modifier.fillMaxWidth()) { Text("Report recipe", color = MaterialTheme.colorScheme.error) }
                 }
-                recipeTimeSummary(recipe).takeIf { it.isNotBlank() }?.let { summary ->
-                    Spacer(Modifier.height(8.dp))
-                    Text(summary, fontWeight = FontWeight.SemiBold)
+            }
+            if (plannedMessage.isNotBlank()) {
+                item(key = "planned") {
+                    Text(plannedMessage, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
             }
             if (isOwned && mediaEditMode) {
@@ -3102,16 +3290,10 @@ private fun RecipeDetailScreen(
                     }
                 }
             }
-            if (recipe.tags.isNotEmpty() && !mediaEditMode) {
-                item {
-                    Text(recipe.tags.joinToString("   ") { "#$it" }, style = MaterialTheme.typography.bodySmall)
-                }
-            }
 
-            val recipeLevelMedia = recipe.media.filter { it.stepId.isBlank() }
-            if (recipeLevelMedia.isNotEmpty() || (isOwned && mediaEditMode)) {
+            if (isOwned && mediaEditMode) {
                 item { SectionTitle("Photos & video") }
-                if (isOwned && mediaEditMode) {
+                run {
                     item {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3130,20 +3312,23 @@ private fun RecipeDetailScreen(
                 }
             }
 
-            item { Button(onClick = onCook, modifier = Modifier.fillMaxWidth()) { Text("🍳 Cook this recipe") } }
+            item { Button(onClick = onCook, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { IconText(Icons.Rounded.Restaurant, "Cook this recipe") } }
 
-            item { SectionTitle("ChefVoice Review") }
-            item {
+            // Only where there is a recording to check, or a check to read: on every other recipe
+            // this stood between the photo and the ingredients to say it could not be used.
+            val showReview = secondPassAvailable || secondPassBusy || recipe.secondPass != null || secondPassMessage.isNotBlank()
+            if (showReview) item { SectionTitle("ChefVoice Review") }
+            if (showReview) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Uses the private original cooking audio to challenge uncertain live results. It never silently rewrites your recipe. " +
-                                "Covers recordings up to ${SecondPassLimits.MAX_REVIEW_MINUTES} minutes; longer sessions stay on this phone and play back in full.",
+                            "ChefVoice can listen to your recording again and point out anything it may have misheard. " +
+                                "Nothing changes unless you say so. Works on recordings up to ${SecondPassLimits.MAX_REVIEW_MINUTES} minutes.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         when {
                             !secondPassAvailable -> Text(
-                                "Unavailable: no original full cooking-session audio is stored locally for this recipe.",
+                                "The recording for this recipe is not on this phone, so it cannot be checked again.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             !isSignedIn -> {
@@ -3151,9 +3336,9 @@ private fun RecipeDetailScreen(
                                     enabled = false,
                                     onClick = {},
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("✨ Check original audio") }
+                                ) { IconText(Icons.Rounded.AutoAwesome, "Check my recording") }
                                 Text(
-                                    "Sign in on Profile first. Raw cooking audio stays in your private ChefVoice Storage path.",
+                                    "Sign in on Profile first. Your recording stays private to your account.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -3165,9 +3350,9 @@ private fun RecipeDetailScreen(
                                 ) {
                                     Text(
                                         when {
-                                            secondPassBusy -> "Transcribing original audio…"
-                                            recipe.secondPass != null -> "↻ Run ChefVoice Review again"
-                                            else -> "✨ Check original audio"
+                                            secondPassBusy -> "Listening to your recording…"
+                                            recipe.secondPass != null -> "Check my recording again"
+                                            else -> "Check my recording"
                                         }
                                     )
                                 }
@@ -3209,7 +3394,7 @@ private fun RecipeDetailScreen(
                     item {
                         Card(Modifier.fillMaxWidth()) {
                             Text(
-                                "✓ No ingredient disagreements need review. ${result.confirmedCount} ingredient${if (result.confirmedCount == 1) "" else "s"} confirmed.",
+                                "No ingredient disagreements need review. ${result.confirmedCount} ingredient${if (result.confirmedCount == 1) "" else "s"} confirmed.",
                                 Modifier.padding(14.dp)
                             )
                         }
@@ -3257,7 +3442,7 @@ private fun RecipeDetailScreen(
                     item {
                         Card(Modifier.fillMaxWidth()) {
                             Text(
-                                "✓ No method disagreements need review. ${result.methodConfirmedCount} method step${if (result.methodConfirmedCount == 1) "" else "s"} confirmed.",
+                                "No method disagreements need review. ${result.methodConfirmedCount} method step${if (result.methodConfirmedCount == 1) "" else "s"} confirmed.",
                                 Modifier.padding(14.dp)
                             )
                         }
@@ -3315,20 +3500,25 @@ private fun RecipeDetailScreen(
                                 modifier = Modifier.semantics { contentDescription = "More servings" }
                             ) { Text("+", modifier = Modifier.clearAndSetSemantics { }) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MeasurementSystem.values().forEach { system ->
-                                val label = when (system) {
-                                    MeasurementSystem.AS_WRITTEN -> "As written"
-                                    MeasurementSystem.METRIC -> "Metric"
-                                    MeasurementSystem.IMPERIAL -> "Imperial"
-                                }
-                                if (measurementSystem == system) {
-                                    Button(onClick = { }, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
-                                } else {
-                                    OutlinedButton(onClick = { onViewChange(view.copy(system = system)) }, modifier = Modifier.weight(1f)) {
-                                        Text(label, maxLines = 1)
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            MeasurementSystem.entries.forEachIndexed { index, system ->
+                                SegmentedButton(
+                                    selected = measurementSystem == system,
+                                    onClick = { onViewChange(view.copy(system = system)) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, MeasurementSystem.entries.size),
+                                    // No tick: it took the room the words need on a narrow phone.
+                                    icon = {},
+                                    label = {
+                                        Text(
+                                            when (system) {
+                                                MeasurementSystem.AS_WRITTEN -> "As written"
+                                                MeasurementSystem.METRIC -> "Metric"
+                                                MeasurementSystem.IMPERIAL -> "Imperial"
+                                            },
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
-                                }
+                                )
                             }
                         }
                         if (measurementSystem != MeasurementSystem.AS_WRITTEN) {
@@ -3340,7 +3530,7 @@ private fun RecipeDetailScreen(
                         OutlinedButton(
                             onClick = { onAddToShoppingList(servingFactor) },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("🛒 Add to shopping list") }
+                        ) { IconText(Icons.Rounded.ShoppingCart, "Add to shopping list") }
                         if (shoppingMessage.isNotBlank()) {
                             // Adding to the list used to confirm and then leave the chef
                             // to find the list themselves, which is a long way back:
@@ -3362,8 +3552,28 @@ private fun RecipeDetailScreen(
                         TextButton(onClick = { onRemoveIngredient(ingredient.id) }) { Text("Remove") }
                     }
                 } else {
-                    Text("• ${ingredient.displayText()}")
+                    val done = ingredient.id in gathered
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .toggleable(value = done, role = Role.Checkbox) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onGathered(ingredient.id, it)
+                            }
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = done, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
+                        Text(
+                            ingredient.displayText(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            textDecoration = if (done) TextDecoration.LineThrough else null,
+                            color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
+            }
+            if (!mediaEditMode && shownIngredients.any { it.id in gathered }) {
+                item(key = "clear-ticks") { TextButton(onClick = onClearGathered) { Text("Clear ticks") } }
             }
 
             item { SectionTitle("Method") }
@@ -3373,9 +3583,12 @@ private fun RecipeDetailScreen(
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row {
-                            Text("${indexed.index + 1}.", fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(8.dp))
-                            Text(indexed.value, Modifier.weight(1f))
+                            Box(
+                                Modifier.size(30.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) { Text("${indexed.index + 1}", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
+                            Spacer(Modifier.width(12.dp))
+                            Text(indexed.value, Modifier.weight(1f).padding(top = 3.dp), style = MaterialTheme.typography.bodyLarge)
                         }
                         stepMedia.forEach { attachment ->
                             MediaPreview(attachment, onRemove = if (isOwned && mediaEditMode) {{ onRemoveMedia(attachment.id) }} else null)
@@ -3405,9 +3618,10 @@ private fun RecipeDetailScreen(
                             contentDescription = "${if (playing) "Stop" else "Play"} ${clip.label}${if (fromCloud) ", from the cloud" else ""}"
                         }
                     ) {
-                        Text(
-                            "${if (playing) "■ Stop" else "▶ Play"} ${clip.label}${if (fromCloud) " · Cloud" else ""}",
-                            modifier = Modifier.clearAndSetSemantics { }
+                        IconText(
+                            if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            "${if (playing) "Stop" else "Play"} ${clip.label}",
+                            Modifier.clearAndSetSemantics { }
                         )
                     }
                 }
@@ -3427,39 +3641,8 @@ private fun RecipeDetailScreen(
             }
 
             item { HorizontalDivider() }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onShare, modifier = Modifier.weight(1f)) { Text("Share") }
-                    OutlinedButton(
-                        onClick = onLike,
-                        modifier = Modifier.weight(1f).semantics {
-                            contentDescription = "Like, ${spokenCount(recipe.likes, "like")}"
-                            stateDescription = if (isLiked) "Liked" else "Not liked"
-                        }
-                    ) {
-                        Text(if (isLiked) "♥ ${formatCount(recipe.likes)}" else "♡ ${formatCount(recipe.likes)}", modifier = Modifier.clearAndSetSemantics { })
-                    }
-                }
-            }
-            if (isOwned) {
-                item {
-                    val inCollections = collections.filter { collectionIdsForRecipe.contains(it.id) }
-                    OutlinedButton(onClick = { showCollectionPicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            if (inCollections.isEmpty()) "🗂 Add to a collection"
-                            else "🗂 " + inCollections.joinToString(", ") { it.name }
-                            , maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
             if (recipe.isPublic && recipe.createdAt > 0) item { Text("Published ${relativeTime(recipe.createdAt)}", style = MaterialTheme.typography.bodySmall) }
             if (recipe.authorId.isNotBlank()) {
-                item {
-                    OutlinedButton(onClick = onBookmark, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (isBookmarked) "🔖 Saved to cookbook" else "🔖 Save to cookbook")
-                    }
-                }
                 item { SectionTitle("Comments · ${recipe.commentCount}") }
                 val rootComments = comments.filter { it.parentCommentId.isBlank() }
                 if (rootComments.isEmpty()) {
@@ -3535,7 +3718,7 @@ private fun RecipeDetailScreen(
             if (isOwned) {
                 if (recipe.isPublic && recipe.communityUpdatePending) {
                     item {
-                        Button(enabled = !recipeMutationBusy, onClick = onPublish, modifier = Modifier.fillMaxWidth()) { Text("🌎 Update Community") }
+                        Button(enabled = !recipeMutationBusy, onClick = onPublish, modifier = Modifier.fillMaxWidth()) { IconText(Icons.Rounded.Public, "Update Community") }
                     }
                 }
                 item {
@@ -3548,12 +3731,19 @@ private fun RecipeDetailScreen(
                             // accident: the method came from someone else's page.
                             onClick = { if (recipe.importedFrom.isNotBlank()) showImportedPublishConfirm = true else onPublish() },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("🌎 Publish to Community") }
+                        ) { IconText(Icons.Rounded.Public, "Publish to Community") }
                     }
                 }
                 item { TextButton(enabled = !recipeMutationBusy, onClick = { showDeleteConfirm = true }, modifier = Modifier.fillMaxWidth()) { Text(if (recipeMutationBusy) "Deleting…" else "Delete recipe") } }
             }
             item { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+    if (showPlanDialog) {
+        PlanRecipeDialog(recipe.title, viewServings, onDismiss = { showPlanDialog = false }) { day, meal ->
+            onPlan(day, meal)
+            showPlanDialog = false
+            plannedMessage = "Planned for ${meal.label.lowercase(Locale.ROOT)} on ${day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))}."
         }
     }
     if (showDeleteConfirm) {
@@ -3597,11 +3787,11 @@ private fun RecipeDetailScreen(
                     collections.forEach { collection ->
                         val isIn = collectionIdsForRecipe.contains(collection.id)
                         Row(
-                            Modifier.fillMaxWidth().toggleable(value = isIn, role = Role.Switch) { onSetInCollection(collection.id, it) },
+                            Modifier.fillMaxWidth().toggleable(value = isIn, role = Role.Checkbox) { onSetInCollection(collection.id, it) },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(collection.name, Modifier.weight(1f))
-                            Switch(checked = isIn, onCheckedChange = null)
+                            Checkbox(checked = isIn, onCheckedChange = null)
                         }
                     }
                     if (collections.isEmpty()) {
@@ -3776,8 +3966,8 @@ private fun CookingScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Cooking · ${recipe.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }
+                title = { Text(recipe.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BackButton(onBack) }
             )
         },
         // Next is the biggest thing on the screen and sits where a thumb lands, in a dock that
@@ -3800,7 +3990,10 @@ private fun CookingScreen(
             if (recipe.steps.isEmpty()) {
                 Text("No cooking steps were added to this recipe.", style = MaterialTheme.typography.headlineSmall)
             } else {
-                Text("STEP ${stepIndex + 1} OF ${recipe.steps.size}", style = MaterialTheme.typography.labelLarge)
+                Text("STEP ${stepIndex + 1} OF ${recipe.steps.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(8.dp))
+                val stepProgress by animateFloatAsState((stepIndex + 1f) / recipe.steps.size, tween(300), label = "cookProgress")
+                LinearProgressIndicator(progress = { stepProgress }, modifier = Modifier.fillMaxWidth().height(6.dp).clearAndSetSemantics { })
                 Spacer(Modifier.height(14.dp))
                 // TalkBack reads the new step when Next or a spoken command changes it, unless the
                 // step is already being read out loud.
@@ -3840,7 +4033,7 @@ private fun CookingScreen(
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                if (timerFinished) "⏰ $runningTimerLabel is up" else "⏱ $runningTimerLabel",
+                                if (timerFinished) "$runningTimerLabel is up" else runningTimerLabel,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
@@ -3867,7 +4060,7 @@ private fun CookingScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         stepTimers.take(3).forEach { timer ->
                             OutlinedButton(onClick = { startTimer(timer) }) {
-                                Text("⏱ ${timer.label}")
+                                IconText(Icons.Rounded.Timer, timer.label)
                             }
                         }
                     }
@@ -3891,11 +4084,11 @@ private fun CookingScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { readAloud = !readAloud }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (readAloud) "🔊 Reading aloud — tap to stop" else "🔊 Read steps aloud")
+                    IconText(Icons.AutoMirrored.Rounded.VolumeUp, if (readAloud) "Reading aloud — tap to stop" else "Read steps aloud")
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { handsFree = !handsFree }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (handsFree) "🎙 Hands-free on — tap to stop" else "🎙 Hands-free")
+                    IconText(Icons.Rounded.Mic, if (handsFree) "Hands-free on — tap to stop" else "Hands-free")
                 }
                 if (handsFreeStatus.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -3917,7 +4110,7 @@ private fun CookingScreen(
                         modifier = Modifier.fillMaxWidth().semantics {
                             contentDescription = if (playing) "Stop chef's voice" else "Play chef's voice"
                         }
-                    ) { Text(if (playing) "■ Stop chef's voice" else "▶ Play chef's voice", modifier = Modifier.clearAndSetSemantics { }) }
+                    ) { IconText(if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, if (playing) "Stop chef's voice" else "Play chef's voice", Modifier.clearAndSetSemantics { }) }
                 }
             }
         }
@@ -3999,7 +4192,7 @@ private fun ShoppingListScreen(
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Shopping list") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }
+            navigationIcon = { BackButton(onBack) }
         )
     }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp).fillMaxSize()) {
@@ -4047,16 +4240,16 @@ private fun ShoppingListScreen(
                             }
                         ) {
                             Card(Modifier.fillMaxWidth()) {
-                                // One TalkBack stop per line: the row and its switch were two,
-                                // and the switch on its own did not say which line it ticked.
+                                // One TalkBack stop per line: the row and its tick box were two,
+                                // and the box on its own did not say which line it ticked.
                                 Row(
                                     Modifier.fillMaxWidth()
-                                        .toggleable(value = item.checked, role = Role.Switch) { onToggle(item.id, it) }
+                                        .toggleable(value = item.checked, role = Role.Checkbox) { onToggle(item.id, it) }
                                         .semantics { stateDescription = if (item.checked) "In the basket" else "To buy" }
                                         .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Switch(checked = item.checked, onCheckedChange = null)
+                                    Checkbox(checked = item.checked, onCheckedChange = null)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(
@@ -4083,7 +4276,7 @@ private fun ShoppingListScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f)) { Text("📤 Share") }
+                    OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f)) { IconText(Icons.Rounded.Share, "Share") }
                     OutlinedButton(
                         enabled = items.any { it.checked },
                         onClick = onClearChecked,
@@ -4115,6 +4308,7 @@ private fun ShoppingListScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecipeImportScreen(
+    initialAddress: String,
     busy: Boolean,
     message: String,
     onImport: (String) -> Unit,
@@ -4122,7 +4316,10 @@ private fun RecipeImportScreen(
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    var address by remember { mutableStateOf("") }
+    // A shared link is filled in, not fetched: the chef sees where it goes and taps Import.
+    var address by remember(initialAddress) {
+        mutableStateOf((RecipeUrl.normalize(initialAddress) as? com.chefvoice.app.importer.UrlResult.Ok)?.url ?: initialAddress)
+    }
 
     fun submit() {
         if (busy || address.isBlank()) return
@@ -4133,7 +4330,7 @@ private fun RecipeImportScreen(
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Import a recipe") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }
+            navigationIcon = { BackButton(onBack) }
         )
     }) { padding ->
         Column(
@@ -4141,8 +4338,8 @@ private fun RecipeImportScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Paste the link to a recipe page. ChefVoice reads the ingredients and method the page itself " +
-                    "publishes and saves them as a private recipe you can edit. Nothing is guessed or rewritten.",
+                "Paste a link to a recipe, or use Share in your browser and pick ChefVoice. " +
+                    "It is saved as a private recipe you can edit.",
                 style = MaterialTheme.typography.bodyMedium
             )
             OutlinedTextField(
@@ -4180,8 +4377,8 @@ private fun RecipeImportScreen(
                 Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             Text(
-                "Works with pages that publish a standard recipe, which most recipe sites do. The recipe stays on " +
-                    "your phone until you choose to publish it, and it keeps a link back to the page it came from.",
+                "Works with most recipe websites. The recipe stays private until you choose to publish it, " +
+                    "and it keeps a link back to the original page.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -4229,8 +4426,8 @@ private fun PublicChefProfileScreen(
                     }
                     if (!profile?.favoriteThings.isNullOrEmpty()) { Spacer(Modifier.height(10.dp)); Text(profile!!.favoriteThings.joinToString("  ·  "), Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodySmall) }
                     Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!isSelf) Button(enabled = isSignedIn, onClick = onFollow, modifier = Modifier.weight(1f)) { Text(if (isFollowing) "✓ Following" else "+ Follow") }
-                        if (!isSelf && isSignedIn) OutlinedButton(onClick = onMessage, modifier = Modifier.weight(1f)) { Text("✉ Message") }
+                        if (!isSelf) Button(enabled = isSignedIn, onClick = onFollow, modifier = Modifier.weight(1f)) { Text(if (isFollowing) "Following" else "+ Follow") }
+                        if (!isSelf && isSignedIn) OutlinedButton(onClick = onMessage, modifier = Modifier.weight(1f)) { IconText(Icons.Rounded.Mail, "Message") }
                         if (!isSelf && isSignedIn) {
                             var menuOpen by remember { mutableStateOf(false) }
                             Box {
@@ -4239,12 +4436,12 @@ private fun PublicChefProfileScreen(
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     DropdownMenuItem(text = { Text("⚑ Report chef", color = MaterialTheme.colorScheme.error) }, onClick = { menuOpen = false; onReport() })
-                                    DropdownMenuItem(text = { Text(if (isBlocked) "Unblock chef" else "🚫 Block chef", color = MaterialTheme.colorScheme.error) }, onClick = { menuOpen = false; onToggleBlock() })
+                                    DropdownMenuItem(text = { Text(if (isBlocked) "Unblock chef" else "Block chef", color = MaterialTheme.colorScheme.error) }, onClick = { menuOpen = false; onToggleBlock() })
                                 }
                             }
                         }
                     }
-                    if (activeLive != null) Button(onClick = { onWatchLive(activeLive) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 14.dp)) { Text("🔴 Watch Live") }
+                    if (activeLive != null) Button(onClick = { onWatchLive(activeLive) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 14.dp)) { IconText(Icons.Rounded.Sensors, "Watch Live") }
                 }
             }
         }
@@ -4333,6 +4530,7 @@ private fun ProfileScreen(
     var password by remember { mutableStateOf("") }
     var creatingAccount by remember { mutableStateOf(false) }
     var newChefName by remember { mutableStateOf("") }
+    var editingProfile by remember { mutableStateOf(false) }
     var deleteArmed by remember { mutableStateOf(false) }
     var deletePassword by remember { mutableStateOf("") }
     var moderationNote by remember { mutableStateOf("") }
@@ -4352,34 +4550,6 @@ private fun ProfileScreen(
             Text(if (isSignedIn) "Signed in as $signedInEmail" else "Your public cooking identity across ChefVoice Community.")
         }
 
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column {
-                        Text("Appearance", fontWeight = FontWeight.Bold)
-                        Text(
-                            when (appearance) {
-                                Appearance.SYSTEM -> if (darkTheme) "Blackout while your phone is in dark theme" else "Light while your phone is in light theme"
-                                Appearance.LIGHT -> "Always light"
-                                Appearance.BLACKOUT -> "Always Blackout: no bright white screens"
-                            },
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        Appearance.entries.forEachIndexed { index, option ->
-                            SegmentedButton(
-                                selected = appearance == option,
-                                onClick = { onAppearanceChange(option) },
-                                shape = SegmentedButtonDefaults.itemShape(index, Appearance.entries.size),
-                                label = { Text(option.label, maxLines = 1) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         if (isSignedIn) {
             item {
                 Card(Modifier.fillMaxWidth()) {
@@ -4389,24 +4559,61 @@ private fun ProfileScreen(
                             RemoteProfileImage(photoUrl, "Chef profile photo", Modifier.size(76.dp))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(name.ifBlank { "Chef" }, fontWeight = FontWeight.Bold)
+                                Text(name.ifBlank { "Chef" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 Text("$followerCount followers · $followingCount following · $publicCount public recipes", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        Row(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (favoriteThings.isNotEmpty()) {
+                            Text("Loves cooking " + favoriteThings.take(12).joinToString(", "), Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (editingProfile) {
+                            Row(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    enabled = !accountBusy,
+                                    onClick = { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Profile photo") }
+                                OutlinedButton(
+                                    enabled = !accountBusy,
+                                    onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Cover photo") }
+                            }
+                        } else {
                             OutlinedButton(
-                                enabled = !accountBusy,
-                                onClick = { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Profile photo") }
-                            OutlinedButton(
-                                enabled = !accountBusy,
-                                onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Cover photo") }
+                                onClick = { editingProfile = true },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 14.dp)
+                            ) { IconText(Icons.Rounded.Edit, "Edit profile") }
                         }
                     }
                 }
+            }
+        }
+
+        // Profile editing needs an account to save to. These fields used to render
+        // while signed out, above a Save button that could not do anything.
+        if (isSignedIn && editingProfile) {
+            item { OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, label = { Text("Chef / display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+            item { OutlinedTextField(value = bioText, onValueChange = { bioText = it.take(500) }, label = { Text("Chef bio") }, supportingText = { Text("Tell people what you love about cooking.") }, modifier = Modifier.fillMaxWidth(), minLines = 3) }
+            item {
+                OutlinedTextField(
+                    value = favoritesText,
+                    onValueChange = { favoritesText = it.take(240) },
+                    label = { Text("Favorite things to cook") },
+                    supportingText = { Text("Comma separated · e.g. BBQ, pasta, seafood, baking") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2
+                )
+            }
+            item {
+                Button(
+                    enabled = !accountBusy,
+                    onClick = {
+                        onSaveProfile(name, bioText, favoritesText.split(',').map { it.trim() }.filter { it.isNotBlank() })
+                        editingProfile = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Save Chef Profile") }
             }
         }
 
@@ -4414,8 +4621,8 @@ private fun ProfileScreen(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Firebase not connected", fontWeight = FontWeight.Bold)
-                        Text("The app still works locally. Put google-services.json in the app folder and rebuild to activate accounts and Community.")
+                        Text("Accounts are not available", fontWeight = FontWeight.Bold)
+                        Text("Your recipes still work on this phone. This build was made without its Community connection.")
                     }
                 }
             }
@@ -4515,30 +4722,51 @@ private fun ProfileScreen(
             }
         }
 
-        // Profile editing needs an account to save to. These fields used to render
-        // while signed out, above a Save button that could not do anything.
-        if (isSignedIn) {
-            item { OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, label = { Text("Chef / display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-            item { OutlinedTextField(value = bioText, onValueChange = { bioText = it.take(500) }, label = { Text("Chef bio") }, supportingText = { Text("Tell people what you love about cooking.") }, modifier = Modifier.fillMaxWidth(), minLines = 3) }
-            item {
-                OutlinedTextField(
-                    value = favoritesText,
-                    onValueChange = { favoritesText = it.take(240) },
-                    label = { Text("Favorite things to cook") },
-                    supportingText = { Text("Comma separated · e.g. BBQ, pasta, seafood, baking") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2
-                )
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Community", fontWeight = FontWeight.Bold)
+                    Text("$recipeCount saved recipes · $publicCount public · $bookmarkCount saved from Community")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onMessages, modifier = Modifier.weight(1f)) { IconText(Icons.Rounded.Mail, if (unreadMessageCount > 0) "Messages ($unreadMessageCount)" else "Messages", maxLines = 1) }
+                        OutlinedButton(onClick = onNotifications, modifier = Modifier.weight(1f)) { IconText(Icons.Rounded.Notifications, if (unreadNotificationCount > 0) "Alerts ($unreadNotificationCount)" else "Alerts", maxLines = 1) }
+                    }
+                    OutlinedButton(onClick = onCommunity, modifier = Modifier.fillMaxWidth()) { IconText(Icons.Rounded.Public, "Find chefs") }
+                }
             }
-            item {
-                Button(
-                    enabled = !accountBusy,
-                    onClick = { onSaveProfile(name, bioText, favoritesText.split(',').map { it.trim() }.filter { it.isNotBlank() }) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Save Chef Profile") }
-            }
+        }
 
-            if (favoriteThings.isNotEmpty()) item { FavoriteThingsCard(favoriteThings) }
+        if (bookmarks.isNotEmpty()) {
+            item { SectionTitle("Saved from Community") }
+            items(bookmarks, key = { it.id }) { recipe -> RecipeCard(recipe) { onOpenRecipe(recipe) } }
+        }
+
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        Text("Appearance", fontWeight = FontWeight.Bold)
+                        Text(
+                            when (appearance) {
+                                Appearance.SYSTEM -> if (darkTheme) "Blackout while your phone is in dark theme" else "Light while your phone is in light theme"
+                                Appearance.LIGHT -> "Always light"
+                                Appearance.BLACKOUT -> "Always Blackout: no bright white screens"
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        Appearance.entries.forEachIndexed { index, option ->
+                            SegmentedButton(
+                                selected = appearance == option,
+                                onClick = { onAppearanceChange(option) },
+                                shape = SegmentedButtonDefaults.itemShape(index, Appearance.entries.size),
+                                label = { Text(option.label, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (isSignedIn) {
@@ -4548,7 +4776,7 @@ private fun ProfileScreen(
                         Text("Account & privacy", fontWeight = FontWeight.Bold)
                         Text("Email ${if (signedInEmailVerified) "verified" else "not verified"}", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(enabled = !accountBusy && !signedInEmailVerified, onClick = onVerifyEmail, modifier = Modifier.weight(1f)) { Text(if (signedInEmailVerified) "✓ Verified" else "Verify email") }
+                            OutlinedButton(enabled = !accountBusy && !signedInEmailVerified, onClick = onVerifyEmail, modifier = Modifier.weight(1f)) { Text(if (signedInEmailVerified) "Verified" else "Verify email") }
                             OutlinedButton(enabled = !accountBusy, onClick = { onResetPassword(signedInEmail) }, modifier = Modifier.weight(1f)) { Text("Reset password") }
                         }
                         Text("Deleting your cloud account removes your Community data and your private backup, but keeps the recipes saved on this phone.", style = MaterialTheme.typography.bodySmall)
@@ -4634,25 +4862,6 @@ private fun ProfileScreen(
             }
         }
 
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Community", fontWeight = FontWeight.Bold)
-                    Text("$recipeCount saved recipes · $publicCount public · $bookmarkCount saved from Community")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onMessages, modifier = Modifier.weight(1f)) { Text(if (unreadMessageCount > 0) "✉ Messages ($unreadMessageCount)" else "✉ Messages") }
-                        OutlinedButton(onClick = onNotifications, modifier = Modifier.weight(1f)) { Text(if (unreadNotificationCount > 0) "🔔 Alerts ($unreadNotificationCount)" else "🔔 Alerts") }
-                    }
-                    OutlinedButton(onClick = onCommunity, modifier = Modifier.fillMaxWidth()) { Text("🌎 Find chefs") }
-                }
-            }
-        }
-
-        if (bookmarks.isNotEmpty()) {
-            item { SectionTitle("Saved from Community") }
-            items(bookmarks, key = { it.id }) { recipe -> RecipeCard(recipe) { onOpenRecipe(recipe) } }
-        }
-
         if (cloudMessage.isNotBlank()) item { Text(cloudMessage, style = MaterialTheme.typography.bodySmall) }
         if (isSignedIn) item { OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") } }
         item {
@@ -4709,7 +4918,7 @@ private fun RemoteProfileImage(url: String, description: String, modifier: Modif
             contentDescription = description,
             modifier = Modifier.fillMaxSize()
         ) {
-            Text("👨‍🍳", style = MaterialTheme.typography.headlineMedium)
+            Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -4824,7 +5033,7 @@ private fun ProMembershipCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                if (isPro) Text("✓ Active", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                if (isPro) Text("Active", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             }
 
             when {

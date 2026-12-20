@@ -30,8 +30,8 @@ android {
         applicationId = "com.chefvoice.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 82
-        versionName = "0.11.21"
+        versionCode = 83
+        versionName = "0.11.22"
     }
 
     buildFeatures {
@@ -117,6 +117,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // The app's icons. No longer in the Compose BOM, so it names its last version; R8 keeps only
+    // the icons that are used.
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
 
     val cameraXVersion = "1.6.1"
     implementation("androidx.camera:camera-core:$cameraXVersion")

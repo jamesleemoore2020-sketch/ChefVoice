@@ -13,6 +13,7 @@ const dom=new JSDOM('<main id="main"></main>',{url:'http://localhost',runScripts
 const w=dom.window;const document=w.document;
 
 const collectionHelpers=await import('../js/collections.js');
+const {recipeMatches}=await import('../js/recipe-search.js');
 
 let stored=[];let deletedAudioIds=[];let deletedMediaRecipeIds=[];let deleteCloudCalls=[];let inspectCalls=[];
 let inspectResponses={};// id -> {exists,authorId} to resolve with, or an Error to throw
@@ -38,6 +39,7 @@ Object.assign(w,{
   // The list also draws the shopping shortcut and the collection chips. The real collection
   // helpers are used rather than stubs, so the chips here filter exactly as the app does.
   ...collectionHelpers,
+  recipeMatches,
   saveCollections:()=>{},
   openShoppingList:()=>{openedShoppingList++;},
   openCookAlong:recipe=>{cookedRecipeIds.push(recipe?.id);},

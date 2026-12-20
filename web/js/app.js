@@ -7,6 +7,7 @@ import {
   saveRecipes as writeRecipes, saveShoppingItems
 } from './storage.js';
 import {installMediaFallback} from './media-fallback.js';
+import { recipeMatches } from './recipe-search.js';
 import * as RecipeBackup from './backup.js';
 import {
   collectionsContaining, createCollection, deleteCollection, recipesInCollection,
@@ -443,7 +444,7 @@ tabs.forEach(b=>b.addEventListener('click',()=>nav(b.dataset.tab)));
 
 function cookTemplate(){
   return `
-  <section class="hero" style="--hero:url('../assets/chefvoice-cover.webp')"><div class="eyebrow">Voice-first recipe capture</div><h1>Cook naturally.<br>ChefVoice listens.</h1><p>Your original chef voice is recorded while the transcript is structured into editable ingredients and method steps.</p></section>
+  <section class="hero" style="--hero:url('../assets/chefvoice-cover.webp')"><div class="eyebrow">Voice-first recipe capture</div><h1>Cook naturally.<br>ChefVoice listens.</h1><p>Talk while you cook. ChefVoice keeps your voice and writes the recipe.</p></section>
   <div id="paywall"></div>
   <section class="cook-wizard" aria-label="Create recipe">
     <header class="cook-progress" id="cookProgress" tabindex="-1">
@@ -461,7 +462,7 @@ function cookTemplate(){
 
 function cookStepTemplate(){
   switch(cookStep){
-    case 0:return `<h2>Create recipe</h2><p class="status">Cook, talk, and let ChefVoice build the first draft while keeping the creator’s real voice.</p><section id="captureCard"></section><section id="captureSecondPass"></section>`;
+    case 0:return `<h2>Create recipe</h2><p class="status">Cook and talk. ChefVoice writes the first draft.</p><section id="captureCard"></section><section id="captureSecondPass"></section>`;
     case 1:return `<h2>Recipe Details</h2><section class="card stack">
       <div class="field"><label for="title">Recipe name</label><input id="title" value="${escapeHtml(form.title)}" placeholder="Sunday tomato pasta"></div>
       <div class="field"><label for="description">Description / chef note</label><textarea id="description" placeholder="What makes this recipe yours?">${escapeHtml(form.description)}</textarea></div>
@@ -474,7 +475,7 @@ function cookStepTemplate(){
       <div class="card"><div class="row"><input id="manualIngredient" class="grow" aria-label="Add an ingredient" value="${escapeHtml(cookEditors.manualIngredient)}" placeholder="e.g. two tablespoons olive oil"><button id="addIngredient" class="secondary">Add</button></div></div>
       <div class="section-title"><h3>Method</h3><span class="count" id="stepCount"></span></div><div id="stepList"></div>
       <div class="card"><textarea id="manualStep" aria-label="Add a cooking step" placeholder="Add a cooking step">${escapeHtml(cookEditors.manualStep)}</textarea><button id="addStep" class="secondary wide">Add step</button></div>
-      <details class="card"><summary>Transcript recovery</summary><p class="hint">If speech recognition misses something, paste or correct the words here and rebuild the draft. Your recorded audio is kept separately.</p><textarea id="transcriptEditor" aria-label="Cooking transcript" placeholder="Paste a transcript or correction here…">${escapeHtml(cookEditors.transcriptEditor??transcript.map(s=>s.text).join(' '))}</textarea><button id="reanalyze" class="secondary wide">Re-analyze transcript</button></details>`;
+      <details class="card"><summary>Fix what ChefVoice heard</summary><p class="hint">If ChefVoice missed something, correct the words here and rebuild the recipe. Your recording is not changed.</p><textarea id="transcriptEditor" aria-label="Cooking transcript" placeholder="Paste a transcript or correction here…">${escapeHtml(cookEditors.transcriptEditor??transcript.map(s=>s.text).join(' '))}</textarea><button id="reanalyze" class="secondary wide">Re-analyze transcript</button></details>`;
     case 3:return `<h2>Media</h2><section class="card"><h3>Chef voice</h3><div id="draftVoice"></div></section>
       <section class="card"><h3>Photos &amp; video</h3><div class="row"><button id="takeRecipePhoto" class="secondary grow">📷 Take photo</button><button id="recordRecipeVideo" class="secondary grow">🎬 Record video</button></div><input id="recipePhotoInput" type="file" accept="image/*" capture="environment" hidden><input id="recipeVideoInput" type="file" accept="video/*" capture="environment" hidden><label for="mediaInput" class="hint">Choose photos or cooking clips from your phone.</label><input id="mediaInput" type="file" accept="image/*,video/*" multiple><p class="hint">Up to 25 MB per image and 200 MB per video. Files stay local until you explicitly publish.</p><p id="mediaStatus" class="hint" role="status">${escapeHtml(mediaStatus)}</p><div id="mediaPreview" class="media-preview"></div></section>`;
     case 4:return `<h2>Review</h2><p class="status">Check everything before saving. Use Back to change anything.</p><div id="recipeReview"></div><p id="recipeSaveHint" class="hint" role="status"></p><p id="recipeSaveError" class="notice" role="alert" ${recipeSaveError?'':'hidden'}>${escapeHtml(recipeSaveError)}</p>`;
@@ -520,7 +521,7 @@ function moveCookStep(delta){
 function renderCapture(){
   const el=document.querySelector('#captureCard');if(!el)return;
   const live=transcript.length||livePartial;
-  el.innerHTML=`<div class="card capture-card"><div class="capture-head"><div class="capture-title">${capturing?'<span class="live-dot"></span>LIVE COOKING CAPTURE':'🎙 Cook & capture'}</div>${capturing?'<span class="pill">Listening</span>':''}</div><p class="status">${escapeHtml(captureStatus)}</p><p class="hint">Say things like “add two teaspoons of salt,” “half a teaspoon each of salt and pepper,” or “actually make that three cups.” ChefVoice keeps measurement evidence when recognition changes its mind.</p>${live?`<div class="transcript">${transcript.slice(-6).map(s=>`<div class="transcript-line"><time>${fmt(s.elapsedMs)}</time>${escapeHtml(s.text)}</div>`).join('')}${livePartial?`<div class="transcript-line partial">… ${escapeHtml(livePartial)}</div>`:''}</div>`:''}<div class="quality">Original microphone audio is preserved independently of the ingredient parser.</div><button id="captureBtn" class="primary wide" style="margin-top:12px" ${captureBusy?'disabled':''}>${captureBusy?'Please wait…':capturing?'⏹ Finish & build recipe':'🎙 Start cooking capture'}</button></div>`;
+  el.innerHTML=`<div class="card capture-card"><div class="capture-head"><div class="capture-title">${capturing?'<span class="live-dot"></span>LIVE COOKING CAPTURE':'🎙 Cook & capture'}</div>${capturing?'<span class="pill">Listening</span>':''}</div><p class="status">${escapeHtml(captureStatus)}</p><p class="hint">Say things like “add two teaspoons of salt,” “half a teaspoon each of salt and pepper,” or “actually make that three cups.”</p>${live?`<div class="transcript">${transcript.slice(-6).map(s=>`<div class="transcript-line"><time>${fmt(s.elapsedMs)}</time>${escapeHtml(s.text)}</div>`).join('')}${livePartial?`<div class="transcript-line partial">… ${escapeHtml(livePartial)}</div>`:''}</div>`:''}<div class="quality">Your voice is saved with the recipe.</div><button id="captureBtn" class="primary wide" style="margin-top:12px" ${captureBusy?'disabled':''}>${captureBusy?'Please wait…':capturing?'⏹ Finish & build recipe':'🎙 Start cooking capture'}</button></div>`;
   document.querySelector('#captureBtn')?.addEventListener('click',toggleCapture);
 }
 // ---- Second Pass on the just-recorded draft (before save) -------------------
@@ -704,7 +705,7 @@ async function toggleCapture(){
     if(audioUrl)URL.revokeObjectURL(audioUrl);if(audioBlob?.size)audioUrl=URL.createObjectURL(audioBlob);
     const draft=parseCookingSession(transcript);const merged=mergeDraft(ingredients,steps,draft);ingredients=merged.ingredients;steps=merged.steps;
     const metaNote=applyDetectedRecipeMeta(draft);
-    captureStatus=(draft.ingredients.length||draft.steps.length?`Draft ready: ${draft.ingredients.length} ingredient${draft.ingredients.length===1?'':'s'} and ${draft.steps.length} step${draft.steps.length===1?'':'s'} detected. Continue to Ingredients/Method to review the draft.`:'Audio saved. Use Transcript recovery in Ingredients/Method if live recognition missed the cooking words.')+metaNote;
+    captureStatus=(draft.ingredients.length||draft.steps.length?`Draft ready: ${draft.ingredients.length} ingredient${draft.ingredients.length===1?'':'s'} and ${draft.steps.length} step${draft.steps.length===1?'':'s'} detected. Continue to Ingredients/Method to review the draft.`:'Audio saved. Open “Fix what ChefVoice heard” in Ingredients/Method if some words were missed.')+metaNote;
     announce(captureStatus);
     cookEditors.transcriptEditor=null;
     const editor=document.querySelector('#transcriptEditor');if(editor)editor.value=transcript.map(s=>s.text).join(' ');
@@ -837,13 +838,50 @@ function bindRestoreOffer(){
   const later=main.querySelector('#restoreOfferLater');if(later)later.onclick=()=>dismissRestoreOffer();
 }
 
+let recipeQuery='';
+
+/**
+ * A recipe's own picture: the published copy when there is one, else the copy in this browser,
+ * which is read after the page is drawn (showLocalPhotos).
+ */
+function recipePhotoTemplate(r){
+  const remote=(r.remoteMedia||[]).find(m=>m.type!=='VIDEO'&&m.url);
+  if(remote)return `<img class="recipe-photo detail-media" src="${escapeHtml(remote.url)}" alt="" loading="lazy">`;
+  const local=(r.media||[]).find(m=>String(m.type||'').startsWith('image/'));
+  return local?`<img class="recipe-photo detail-media" data-local-media="${escapeHtml(local.id)}" data-local-recipe="${escapeHtml(r.id)}" alt="" hidden>`:'';
+}
+
+const localPhotoUrls=new Map();
+/** Fills in pictures and clips kept only in this browser. One object URL each, however often they are drawn. */
+async function showLocalPhotos(){
+  for(const el of main.querySelectorAll('[data-local-media]')){
+    const recipeId=el.dataset.localRecipe,mediaId=el.dataset.localMedia,key=`${recipeId}/${mediaId}`;
+    if(!localPhotoUrls.has(key)){
+      const blob=await loadMediaBlob(recipeId,mediaId).catch(()=>null);
+      if(!blob)continue;
+      localPhotoUrls.set(key,URL.createObjectURL(blob));
+    }
+    el.src=localPhotoUrls.get(key);el.hidden=false;
+  }
+}
+
+/** Hides what does not match, in place: redrawing would take the cursor out of the search box. */
+function applyRecipeSearch(){
+  let found=0;
+  main.querySelectorAll('[data-recipe-card]').forEach(card=>{
+    const match=recipeMatches(recipes.find(r=>r.id===card.dataset.recipeCard),recipeQuery);
+    card.hidden=!match;if(match)found++;
+  });
+  const none=main.querySelector('#recipeSearchEmpty');if(none)none.hidden=!!found||!recipeQuery.trim();
+}
+
 function recipesTemplate(){
-  const cloudNote=cloud.user?`<div class="quality">Signed in as ${escapeHtml(cloud.user.email||'ChefVoice member')}. Recipes stay private on this device until you publish one.</div>`:`<div class="notice">Local recipes stay private on this device. Sign in from Profile to publish to Community.</div>`;
+  const cloudNote=cloud.user?`<div class="quality">Signed in as ${escapeHtml(cloud.user.email||'ChefVoice member')}. Your recipes are private until you publish one.</div>`:`<div class="notice">Your recipes are private and saved in this browser. Sign in from Profile to share them.</div>`;
   const shown=recipesInCollection(recipes,collections,activeCollectionId);
   const emptyNote=recipes.length
     ?'<div class="empty card"><strong>Nothing in this collection yet.</strong><br>Open a recipe and tap 🗂 to file it here.</div>'
     :'<div class="empty card"><strong>No saved recipes yet.</strong><br>Start a cooking capture and ChefVoice will build your first one.</div>';
-  return `<section class="hero" style="--hero:url('../assets/chefvoice-cover.webp')"><div class="eyebrow">Your kitchen archive</div><h1>Recipes with a voice.</h1><p>Your local recipe library stays available even if Firebase is offline.</p></section><div id="paywall"></div>${cloudNote}${restoreOfferTemplate()}${shoppingButtonTemplate()}${collectionsTemplate()}${shown.length?shown.map(r=>`<article class="card recipe-card"><img src="assets/chefvoice-cover.webp" alt=""><div><div class="row between"><h3>${escapeHtml(r.title)}</h3>${r.isPublic?'<span class="pill">Public</span>':'<span class="pill">Private</span>'}</div><p>${countLabel(r.ingredients?.length,'ingredient')} · ${countLabel(r.steps?.length,'step')} · serves ${r.servings||2}</p>${r.tags?.length?`<p class="hint">${r.tags.map(t=>`#${escapeHtml(t)}`).join(' ')}</p>`:''}<div class="row wrap" style="margin-top:9px"><button class="secondary" data-open-recipe="${r.id}">Open</button>${(r.steps||[]).length?`<button class="ghost" data-cook-recipe="${r.id}">🍳 Cook</button>`:''}${cloud.user?(r.isPublic?`<button class="ghost" data-unpublish="${r.id}">Unpublish</button>`:`<button class="primary" data-publish="${r.id}">Publish</button>`):''}<button class="danger" data-delete-recipe="${r.id}">${r.isPublic||r.authorId?'Delete':'Delete local'}</button></div><div class="hint" data-recipe-status="${r.id}"></div></div></article>`).join(''):emptyNote}${savedCookbookTemplate()}`;
+  return `<section class="hero" style="--hero:url('../assets/chefvoice-cover.webp')"><div class="eyebrow">Your kitchen archive</div><h1>Recipes with a voice.</h1><p>Your cookbook opens even without a signal.</p></section><div id="paywall"></div>${cloudNote}${restoreOfferTemplate()}${shoppingButtonTemplate()}${collectionsTemplate()}${shown.length?`<input id="recipeSearch" class="recipe-search" type="search" aria-label="Search your recipes" placeholder="Search recipes or ingredients" value="${escapeHtml(recipeQuery)}"><div id="recipeSearchEmpty" class="empty card" hidden><strong>No match.</strong><br>Try a recipe name, a tag or one of its ingredients.</div>`:''}${shown.length?shown.map(r=>`<article class="card recipe-card" data-recipe-card="${escapeHtml(r.id)}">${recipePhotoTemplate(r)}<div><div class="row between"><h3>${escapeHtml(r.title)}</h3>${r.isPublic?'<span class="pill">Public</span>':'<span class="pill">Private</span>'}</div><p>${countLabel(r.ingredients?.length,'ingredient')} · ${countLabel(r.steps?.length,'step')} · serves ${r.servings||2}</p>${r.tags?.length?`<p class="hint">${r.tags.map(t=>`#${escapeHtml(t)}`).join(' ')}</p>`:''}<div class="row wrap" style="margin-top:9px"><button class="secondary" data-open-recipe="${r.id}">Open</button>${(r.steps||[]).length?`<button class="ghost" data-cook-recipe="${r.id}">🍳 Cook</button>`:''}${cloud.user?(r.isPublic?`<button class="ghost" data-unpublish="${r.id}">Unpublish</button>`:`<button class="primary" data-publish="${r.id}">Publish</button>`):''}<button class="danger" data-delete-recipe="${r.id}">${r.isPublic||r.authorId?'Delete':'Delete local'}</button></div><div class="hint" data-recipe-status="${r.id}"></div></div></article>`).join(''):emptyNote}${savedCookbookTemplate()}`;
 }
 /** The site name to show a chef: the host without a leading "www.". */
 function importedHost(url){
@@ -896,6 +934,10 @@ async function unpublishLocalRecipe(id,button){
   try{await cloud.api.unpublishRecipe(id);r.isPublic=false;r.updatedAt=Date.now();saveRecipes(recipes);render();announce('Unpublished. The recipe is private again.');}catch(e){button.disabled=false;const status=document.querySelector(`[data-recipe-status="${id}"]`);if(status)status.textContent=e?.message||'Could not unpublish.';announce(e?.message||'Could not unpublish.');}
 }
 function bindRecipes(){
+  const search=main.querySelector('#recipeSearch');
+  if(search)search.oninput=()=>{recipeQuery=search.value;applyRecipeSearch();};else recipeQuery='';
+  applyRecipeSearch();
+  showLocalPhotos();
   bindRestoreOffer();
   const shopping=main.querySelector('#openShopping');
   if(shopping)shopping.onclick=()=>openShoppingList(()=>{overlayScreen='';render();});
@@ -1113,7 +1155,17 @@ function recipeViewFor(recipe){
 
 const baseServingsOf=recipe=>Math.max(1,Number(recipe.servings)||2);
 const ingredientLine=i=>[i.quantity,i.unit,i.name].filter(Boolean).join(' ');
-const ingredientCards=list=>list.map(i=>`<div class="card">${escapeHtml(ingredientLine(i))}</div>`).join('');
+// Ingredients ticked off while cooking, by place in the list. Kept only while the page is open:
+// they say "already in the bowl", which is only ever true of today's cooking.
+const gathered=new Map();
+const ingredientCards=(list,recipeId)=>`<div class="card tick-list">${list.map((i,n)=>`<label class="tick-line"><input type="checkbox" data-gathered="${n}" data-gathered-recipe="${escapeHtml(recipeId)}" ${gathered.get(recipeId)?.has(n)?'checked':''}><span>${escapeHtml(ingredientLine(i))}</span></label>`).join('')}</div>`;
+document.addEventListener('change',event=>{
+  const box=event.target;
+  if(!box?.matches?.('[data-gathered]'))return;
+  const ticks=gathered.get(box.dataset.gatheredRecipe)||new Set();
+  ticks[box.checked?'add':'delete'](Number(box.dataset.gathered));
+  gathered.set(box.dataset.gatheredRecipe,ticks);
+});
 
 /**
  * The recipe's ingredients as the chef is viewing them: scaled to the stepper, in the chosen
@@ -1136,7 +1188,7 @@ function scalingTemplate(recipe){
       <div><strong>Serves ${view.servings}</strong><br><span class="hint">${view.servings===base?'As the chef cooked it':`Scaled from ${base} · the saved recipe is unchanged`}</span></div>
       <div class="row"><button class="ghost" id="servingsDown" ${view.servings>1?'':'disabled'} aria-label="Fewer servings">−</button><button class="ghost" id="servingsUp" ${view.servings<99?'':'disabled'} aria-label="More servings">+</button></div>
     </div>
-    <div class="row">${systems.map(([value,label])=>`<button class="${view.system===value?'primary':'ghost'} grow" data-system="${value}">${label}</button>`).join('')}</div>
+    <div class="unit-switch">${systems.map(([value,label])=>`<button class="${view.system===value?'primary':'ghost'} grow" data-system="${value}">${label}</button>`).join('')}</div>
     ${view.system!==MeasurementSystem.AS_WRITTEN?'<p class="hint">Units ChefVoice cannot convert without guessing — a cup of flour is not a cup of honey — stay exactly as the chef said them.</p>':''}
     <button class="secondary wide" id="addToShopping">🛒 Add to shopping list</button>
     ${shoppingMessage?`<div class="row between"><span class="hint">${escapeHtml(shoppingMessage)}</span><span class="row"><button class="ghost" id="viewShoppingList">View list</button><button class="ghost" id="dismissShoppingMessage">OK</button></span></div>`:''}
@@ -1155,18 +1207,24 @@ function collectionPickerTemplate(recipeId){
 function openRecipe(id){
   const r=recipes.find(x=>x.id===id);if(!r)return;
   const {factor,list:shownIngredients}=shownIngredientsFor(r);
-  const remoteMedia=(r.remoteMedia||[]).map(m=>m.type==='VIDEO'?`<video class="detail-media" controls src="${escapeHtml(m.url)}"></video>`:`<img class="detail-media" src="${escapeHtml(m.url)}" alt="Recipe media">`).join('');
+  const remoteMedia=(r.remoteMedia||[]).map(m=>m.type==='VIDEO'?`<video class="detail-media" controls src="${escapeHtml(m.url)}"></video>`:`<img class="detail-media" src="${escapeHtml(m.url)}" alt="Recipe media">`).join('')
+    // Photos of a recipe that is not published are only in this browser.
+    ||(r.media||[]).map(m=>{
+      const attrs=`class="detail-media" data-local-media="${escapeHtml(m.id)}" data-local-recipe="${escapeHtml(r.id)}" hidden`;
+      return String(m.type||'').startsWith('video/')?`<video controls ${attrs}></video>`:`<img alt="Recipe media" ${attrs}>`;
+    }).join('');
   // Shown once, on the recipe the import just produced: what the page left out, against the
   // recipe itself rather than on a screen the chef has already left.
   const notice=importedNotice?.recipeId===r.id
     ?`<div class="notice" role="status"><p><strong>Imported from ${escapeHtml(importedNotice.host||'the web')}.</strong> Check it against the original page before you cook.</p>${importedNotice.notes.length?`<ul class="install-list">${importedNotice.notes.map(n=>`<li>${escapeHtml(n)}</li>`).join('')}</ul>`:''}<button class="ghost" id="dismissImportNotice">OK</button></div>`
     :'';
-  main.innerHTML=`<button id="backRecipes" class="ghost">← Recipes</button>${notice}<section class="card"><div class="row between"><h1>${escapeHtml(r.title)}</h1>${r.isPublic?'<span class="pill">Community</span>':'<span class="pill">Private</span>'}</div><p class="status">${escapeHtml(r.description||'')}</p><span class="pill">Serves ${r.servings||2}</span>${(r.tags||[]).map(t=>`<span class="pill">#${escapeHtml(t)}</span>`).join('')}</section>${(r.steps||[]).length?'<button id="cookThisRecipe" class="primary wide">🍳 Cook this recipe</button>':''}${collectionPickerTemplate(r.id)}${remoteMedia?`<section class="card"><h2>Recipe media</h2><div class="detail-media-grid">${remoteMedia}</div></section>`:''}${r.sessionAudio?.stored?'<section class="card"><h2>Original chef voice</h2><p class="hint">The full microphone recording is stored separately from the transcript.</p><button id="loadChefVoice" class="secondary wide">▶ Load chef voice</button><div id="chefVoicePlayer"></div></section>':r.audioInAccount?'<section class="card"><h2>Original chef voice</h2><p class="hint">Safe in your ChefVoice account. This browser has not downloaded it yet.</p><button id="downloadChefVoice" class="secondary wide">Download to this browser</button><p class="hint" id="downloadChefVoiceStatus" role="status"></p></section>':''}<div id="paywall"></div>${secondPassTemplate(r)}<div class="section-title"><h2>Ingredients</h2></div>${scalingTemplate(r)}${ingredientCards(shownIngredients)}<div class="section-title"><h2>Method</h2></div>${(r.steps||[]).length?'<button id="readAloudBtn" class="secondary wide">🔊 Read steps aloud</button>':''}${(r.steps||[]).map((s,i)=>`<div class="step card"><span class="step-num">${i+1}</span><div>${escapeHtml(s)}</div></div>`).join('')}<div class="section-title"><h2>Cooking transcript</h2></div><div class="card transcript">${(r.transcript||[]).map(s=>`<div class="transcript-line">${escapeHtml(s.text)}</div>`).join('')||'No transcript saved.'}</div>`;
+  main.innerHTML=`<button id="backRecipes" class="ghost">← Recipes</button>${notice}${remoteMedia?`<div class="detail-media-grid recipe-hero">${remoteMedia}</div>`:''}<section class="card"><div class="row between"><h1>${escapeHtml(r.title)}</h1>${r.isPublic?'<span class="pill">Community</span>':'<span class="pill">Private</span>'}</div><p class="status">${escapeHtml(r.description||'')}</p><span class="pill">Serves ${r.servings||2}</span>${(r.tags||[]).map(t=>`<span class="pill">#${escapeHtml(t)}</span>`).join('')}</section>${(r.steps||[]).length?'<button id="cookThisRecipe" class="primary wide">🍳 Cook this recipe</button>':''}${collectionPickerTemplate(r.id)}${r.sessionAudio?.stored?'<section class="card"><h2>Original chef voice</h2><p class="hint">Hear the recording you made while cooking.</p><button id="loadChefVoice" class="secondary wide">▶ Load chef voice</button><div id="chefVoicePlayer"></div></section>':r.audioInAccount?'<section class="card"><h2>Original chef voice</h2><p class="hint">Safe in your ChefVoice account. This browser has not downloaded it yet.</p><button id="downloadChefVoice" class="secondary wide">Download to this browser</button><p class="hint" id="downloadChefVoiceStatus" role="status"></p></section>':''}<div id="paywall"></div>${secondPassTemplate(r)}<div class="section-title"><h2>Ingredients</h2></div>${scalingTemplate(r)}${ingredientCards(shownIngredients,r.id)}<div class="section-title"><h2>Method</h2></div>${(r.steps||[]).length?'<button id="readAloudBtn" class="secondary wide">🔊 Read steps aloud</button>':''}${(r.steps||[]).map((s,i)=>`<div class="step card"><span class="step-num">${i+1}</span><div>${escapeHtml(s)}</div></div>`).join('')}<div class="section-title"><h2>Cooking transcript</h2></div><div class="card transcript">${(r.transcript||[]).map(s=>`<div class="transcript-line">${escapeHtml(s.text)}</div>`).join('')||'No transcript saved.'}</div>`;
   document.querySelector('#backRecipes').onclick=()=>{secondPass={recipeId:'',busy:false,message:'',result:null};shoppingMessage='';importedNotice=null;render();};
   const dismissNotice=document.querySelector('#dismissImportNotice');
   if(dismissNotice)dismissNotice.onclick=()=>{importedNotice=null;openRecipe(r.id);};
   bindRecipeScaling(r,factor,{redraw:()=>openRecipe(r.id),reopen:()=>{overlayScreen='';openRecipe(r.id);}});
   bindCollectionPicker(r);
+  showLocalPhotos();
   const cookBtn=document.querySelector('#cookThisRecipe');
   if(cookBtn)cookBtn.onclick=()=>openCookAlong(r,()=>{overlayScreen='';openRecipe(r.id);});
   bindSecondPass(r);
@@ -1230,7 +1288,7 @@ function renderCommunityIngredients(recipe){
   const host=document.querySelector('#communityIngredients');
   if(!host)return;
   const {factor,list}=shownIngredientsFor(recipe);
-  host.innerHTML=scalingTemplate(recipe)+ingredientCards(list);
+  host.innerHTML=scalingTemplate(recipe)+ingredientCards(list,recipe.id);
   bindRecipeScaling(recipe,factor,{
     redraw:()=>renderCommunityIngredients(recipe),
     reopen:()=>{overlayScreen='';openCommunityRecipe(recipe.id);}
@@ -2531,7 +2589,7 @@ function bindProfile(){
     catch(e){status.textContent=e?.code==='auth/invalid-email'?'That email address does not look right.':e?.code==='auth/too-many-requests'?'Too many attempts. Wait a few minutes and try again.':sent;}
     finally{forgot.disabled=false;}
   };
-  const signIn=document.querySelector('#cloudSignIn');if(signIn)signIn.onclick=async()=>{const status=document.querySelector('#cloudAuthStatus');if(!cloud.api){status.textContent='Firebase has not finished loading.';return;}const email=document.querySelector('#cloudEmail').value.trim();const password=document.querySelector('#cloudPassword').value;if(!email||!password){status.textContent='Enter your email and password.';return;}signIn.disabled=true;status.textContent='Signing in…';try{await cloud.api.signIn(email,password);status.textContent='Signed in.';}catch(e){status.textContent=e?.message||'Could not sign in.';signIn.disabled=false;}};
+  const signIn=document.querySelector('#cloudSignIn');if(signIn)signIn.onclick=async()=>{const status=document.querySelector('#cloudAuthStatus');if(!cloud.api){status.textContent='Still connecting. Try again in a moment.';return;}const email=document.querySelector('#cloudEmail').value.trim();const password=document.querySelector('#cloudPassword').value;if(!email||!password){status.textContent='Enter your email and password.';return;}signIn.disabled=true;status.textContent='Signing in…';try{await cloud.api.signIn(email,password);status.textContent='Signed in.';}catch(e){status.textContent=e?.message||'Could not sign in.';signIn.disabled=false;}};
   const signUp=document.querySelector('#cloudSignUp');if(signUp)signUp.onclick=async()=>{const status=document.querySelector('#cloudSignUpStatus');const name=document.querySelector('#newChefName').value.trim();const email=document.querySelector('#newEmail').value.trim();const password=document.querySelector('#newPassword').value;if(!email||password.length<6){status.textContent='Enter an email and a password of at least 6 characters.';return;}signUp.disabled=true;status.textContent='Creating account…';try{await cloud.api.signUp(email,password,name);status.textContent='Account created.';}catch(e){status.textContent=e?.message||'Could not create account.';signUp.disabled=false;}};
   const save=document.querySelector('#saveProfile');if(save)save.onclick=async()=>{const status=document.querySelector('#profileStatus');save.disabled=true;status.textContent='Saving…';try{await cloud.api.saveUserProfile(cloud.user.uid,{displayName:document.querySelector('#profileName').value,bio:document.querySelector('#profileBio').value,photoUrl:cloud.profile?.photoUrl||'',createdAt:cloud.profile?.createdAt||Date.now()});status.textContent='Profile saved.';}catch(e){status.textContent=e?.message||'Could not save profile.';}finally{save.disabled=false;}};
   const signOut=document.querySelector('#cloudSignOut');if(signOut)signOut.onclick=async()=>{signOut.disabled=true;try{await cloud.api?.signOutUser();}catch{signOut.disabled=false;}};

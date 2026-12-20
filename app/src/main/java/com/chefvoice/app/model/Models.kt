@@ -169,6 +169,29 @@ data class RecipeCollection(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+enum class Meal(val label: String) {
+    BREAKFAST("Breakfast"),
+    LUNCH("Lunch"),
+    DINNER("Dinner")
+}
+
+/**
+ * One recipe planned for one day. Kept on this phone, like collections and the shopping list.
+ * The title is copied so a plan still reads sensibly after its recipe is deleted.
+ */
+data class MealPlanEntry(
+    val id: String = UUID.randomUUID().toString(),
+    /** An ISO day, "2026-12-19". */
+    val date: String = "",
+    val meal: Meal = Meal.DINNER,
+    val recipeId: String = "",
+    val recipeTitle: String = "",
+    val servings: Int = 2,
+    /** Already put on the shopping list, so adding the week again cannot buy it twice. */
+    val shopped: Boolean = false,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
 data class CommunityItem(
     val recipe: Recipe,
     val isDemoMember: Boolean = false,

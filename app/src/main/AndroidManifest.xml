@@ -84,6 +84,23 @@
             </intent-filter>
         </activity>
 
+        <!-- Share a recipe page from a browser into the import screen. See ShareImportActivity
+             for why this is not a filter on MainActivity. -->
+        <activity
+            android:name=".ShareImportActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Save recipe"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

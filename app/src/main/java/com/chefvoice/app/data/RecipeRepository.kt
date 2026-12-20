@@ -6,7 +6,9 @@ import com.chefvoice.app.model.MediaAttachment
 import com.chefvoice.app.model.MediaType
 import com.chefvoice.app.model.Recipe
 import com.chefvoice.app.model.RecipeCollection
+import com.chefvoice.app.model.MealPlanEntry
 import com.chefvoice.app.model.ShoppingItem
+import com.chefvoice.app.util.MealPlanner
 import com.chefvoice.app.model.SecondPassIssue
 import com.chefvoice.app.model.SecondPassMethodIssue
 import com.chefvoice.app.model.SecondPassResult
@@ -119,6 +121,22 @@ class RecipeRepository(context: Context) {
         val array = JSONArray()
         items.forEach { array.put(it.toJson()) }
         prefs.edit().putString("shopping_items", array.toString()).apply()
+    }
+
+    fun loadMealPlan(): List<MealPlanEntry> {
+        val raw = prefs.getString("meal_plan", null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) add(array.getJSONObject(i).toMealPlanEntry())
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveMealPlan(entries: List<MealPlanEntry>) {
+        val array = JSONArray()
+        entries.forEach { array.put(it.toJson()) }
+        prefs.edit().putString("meal_plan", array.toString()).apply()
     }
 }
 
@@ -489,4 +507,26 @@ private fun JSONObject.toShoppingItem() = ShoppingItem(
     recipeTitle = optString("recipeTitle"),
     checked = optBoolean("checked", false),
     addedAt = optLong("addedAt", System.currentTimeMillis())
+)
+
+internal fun MealPlanEntry.toJson() = JSONObject().apply {
+    put("id", id)
+    put("date", date)
+    put("meal", meal.name)
+    put("recipeId", recipeId)
+    put("recipeTitle", recipeTitle)
+    put("servings", servings)
+    put("shopped", shopped)
+    put("addedAt", addedAt)
+}
+
+internal fun JSONObject.toMealPlanEntry() = MealPlanEntry(
+    id = optString("id"),
+    date = optString("date"),
+    meal = MealPlanner.mealFrom(optString("meal")),
+    recipeId = optString("recipeId"),
+    recipeTitle = optString("recipeTitle"),
+    servings = optInt("servings", 2).coerceIn(1, 99),
+    shopped = optBoolean("shopped", false),
+    addedAt = optLong("addedAt", 0L)
 )

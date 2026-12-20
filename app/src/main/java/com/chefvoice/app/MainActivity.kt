@@ -22,6 +22,7 @@ import com.chefvoice.app.ui.ChefVoiceApp
 class MainActivity : ComponentActivity() {
     private var pendingLiveSessionId by mutableStateOf("")
     private var pendingNotificationEventId by mutableStateOf("")
+    private var pendingSharedText by mutableStateOf("")
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -39,12 +40,19 @@ class MainActivity : ComponentActivity() {
         NotificationHelper.ensureChannel(this)
         requestNotificationPermissionOnce()
         captureNotificationIntent(intent)
+        // A restored activity is handed its old intent again; that link was dealt with.
+        if (savedInstanceState == null) captureSharedText(intent)
         setContent {
             ChefVoiceApp(
                 pendingLiveSessionId = pendingLiveSessionId,
                 onLiveNotificationConsumed = ::consumeLiveNotificationRoute,
                 pendingNotificationEventId = pendingNotificationEventId,
                 onNotificationEventConsumed = ::consumeNotificationEventRoute,
+                pendingSharedText = pendingSharedText,
+                onSharedTextConsumed = {
+                    pendingSharedText = ""
+                    intent?.removeExtra(ShareImportActivity.EXTRA_SHARED_TEXT)
+                },
                 onDarkThemeChange = ::matchSystemBarsToApp
             )
         }
@@ -68,6 +76,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         captureNotificationIntent(intent)
+        captureSharedText(intent)
+    }
+
+    private fun captureSharedText(intent: Intent?) {
+        val text = intent?.getStringExtra(ShareImportActivity.EXTRA_SHARED_TEXT).orEmpty()
+        if (text.isNotBlank()) pendingSharedText = text
     }
 
     private fun captureNotificationIntent(intent: Intent?) {

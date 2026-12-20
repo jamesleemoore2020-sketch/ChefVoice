@@ -93,8 +93,8 @@ class NavigationSmokeTest {
     @Test
     fun createOpensOnTheCaptureStep() {
         openTab("Create")
-        compose.onNodeWithText("🎙 Start cooking capture").assertIsDisplayed()
-        compose.onNodeWithText("Cook, talk, and let ChefVoice build the first draft while keeping the creator's real voice.")
+        compose.onNodeWithText("Start cooking").assertIsDisplayed()
+        compose.onNodeWithText("Cook and talk. ChefVoice writes the first draft.")
             .assertIsDisplayed()
     }
 
@@ -165,13 +165,13 @@ class NavigationSmokeTest {
     }
 
     @Test
-    fun aShoppingLineIsOneSwitchThatSaysWhatItTicks() {
+    fun aShoppingLineIsOneTickBoxThatSaysWhatItTicks() {
         compose.runOnUiThread {
             appState.shoppingItems.add(ShoppingItem(id = "s1", name = "onions", quantity = "2"))
         }
-        compose.onNodeWithText("🛒 Shopping list · 1 to buy").performClick()
+        compose.onNodeWithContentDescription("Shopping list, 1 to buy").performClick()
         compose.waitForIdle()
-        val line = compose.onNode(hasText("2 onions") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        val line = compose.onNode(hasText("2 onions") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
         line.assertIsOff().assert(stateIs("To buy"))
         line.performClick()
         compose.waitForIdle()

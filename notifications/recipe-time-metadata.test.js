@@ -14,7 +14,7 @@ test('Android v0.10.7 stores optional prep and cook time metadata without changi
 });
 
 test('owners can edit prep and cook times after save and public edits wait for Update Community',()=>{
-  assert.match(ui,/Text\("Prep min"\)/);assert.match(ui,/Text\("Cook min"\)/);assert.match(ui,/Text\(if \(mediaEditMode\) "Done" else "Edit recipe"\)/);
+  assert.match(ui,/Text\("Prep min"\)/);assert.match(ui,/Text\("Cook min"\)/);assert.match(ui,/if \(mediaEditMode\) Text\("Done"\) else IconText\(Icons\.Rounded\.Edit, "Edit"\)/);
   assert.match(state,/fun updateRecipeTimes/);assert.match(state,/communityUpdatePending = current\.isPublic \|\| current\.communityUpdatePending/);
   assert.match(state,/Prep\/cook times saved on this phone\. Tap Update Community/);
 });

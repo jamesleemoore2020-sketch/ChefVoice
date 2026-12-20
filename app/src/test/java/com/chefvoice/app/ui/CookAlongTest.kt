@@ -91,13 +91,18 @@ class CookAlongTest {
         compose.waitForIdle()
     }
 
+    private fun tapBack() {
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+    }
+
     private val tabs = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
     @Test
     fun theTabBarIsGoneWhileCookingAndBackAfterwards() {
         cook()
         compose.onAllNodes(tabs).assertCountEquals(0)
-        tap("Back")
+        tapBack()
         compose.onAllNodes(tabs).assertCountEquals(5)
     }
 
@@ -113,12 +118,12 @@ class CookAlongTest {
         val previousWidth = previous.fetchSemanticsNode().boundsInRoot.width
         assertTrue("Next ($nextWidth) should be much wider than Previous ($previousWidth)", nextWidth > previousWidth * 1.5f)
         // Everything below the long step is still reachable, and Next is still there over it.
-        compose.onNodeWithText("🎙 Hands-free").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Hands-free").performScrollTo().assertIsDisplayed()
         next.assertIsDisplayed()
         // A new step starts at its first word, not wherever the last one was scrolled to.
         tap("Next step")
         compose.onNodeWithText("STEP 2 OF 3").assertIsDisplayed()
-        compose.onNodeWithText("🎙 Hands-free").performScrollTo()
+        compose.onNodeWithText("Hands-free").performScrollTo()
         next.assertIsDisplayed()
     }
 
@@ -179,7 +184,7 @@ class CookAlongTest {
         cook()
         compose.onNodeWithText("Boil the pasta for 10 minutes.")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-        tap("🔊 Read steps aloud")
+        tap("Read steps aloud")
         compose.onNodeWithText("Boil the pasta for 10 minutes.")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
@@ -205,11 +210,11 @@ class CookAlongTest {
         compose.onNodeWithContentDescription("More servings").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Serves 4").assertIsDisplayed()
-        list.performScrollToNode(hasText("🍳 Cook this recipe"))
-        tap("🍳 Cook this recipe")
+        list.performScrollToNode(hasText("Cook this recipe"))
+        tap("Cook this recipe")
         tap("Next step")
         compose.onNodeWithText("• 4 tbsp olive oil").assertIsDisplayed()
-        tap("Back")
+        tapBack()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Serves 4"))
         compose.onNodeWithText("Serves 4").assertIsDisplayed()
     }

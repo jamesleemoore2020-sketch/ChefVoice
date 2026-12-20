@@ -7,7 +7,7 @@ const cloud=fs.readFileSync('app/src/main/java/com/chefvoice/app/cloud/FirebaseS
 
 test('Android saved recipe media uses stable step ids and supports photo/video edit controls',()=>{
   assert.match(models,/val stepIds: List<String>/);assert.match(models,/val stepId: String = ""/);
-  assert.match(ui,/Text\(if \(mediaEditMode\) "Done" else "Edit recipe"\)/);
+  assert.match(ui,/if \(mediaEditMode\) Text\("Done"\) else IconText\(Icons\.Rounded\.Edit, "Edit"\)/);
   assert.match(ui,/PickVisualMedia\.ImageOnly/);assert.match(ui,/PickVisualMedia\.VideoOnly/);
   assert.match(ui,/pickPhoto\(stepId\)/);assert.match(ui,/pickVideo\(stepId\)/);
 });
@@ -20,7 +20,7 @@ test('Android step media metadata persists locally and in published recipe docum
 
 test('public media edits stay local until explicit Update Community',()=>{
   assert.match(models,/communityUpdatePending/);
-  assert.match(state,/Tap Update Community/);assert.match(ui,/Text\("🌎 Update Community"\)/);
+  assert.match(state,/Tap Update Community/);assert.match(ui,/IconText\(Icons\.Rounded\.Public, "Update Community"\)/);
   assert.match(cloud,/communityUpdatePending = pending/);
   assert.match(cloud,/remoteUrl\.isBlank\(\) && it\.path\.isNotBlank\(\)/);
 });
