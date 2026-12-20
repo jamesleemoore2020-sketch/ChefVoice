@@ -41,7 +41,7 @@ Parser, corpus, Firestore and Storage rules, Live, App Check, entitlement logic 
 Still to come: Android 0.11.21 on a phone, then Play.
 
 **Android 0.11.21 / 82 was built on 2026-12-19** with `tools/BuildProductionTrust.ps1`, from the app code of
-`c37f846`: `ChefVoice-v0.11.21-Production.aab`, SHA-256 `dd5cc1ec…e1f3`, the matching APK, and the R8
+`c37f846`: `ChefVoice-v0.11.21-Production.aab`, SHA-256 `dd5cc1ec…e1f3` (**superseded, do not upload; see below**), the matching APK, and the R8
 mapping file to upload with it. Signed with the certificate Play distributes (`3c81185f…3274`). Not uploaded.
 
 Installed over 0.11.20 on James's phone the same day, as an update that kept its data. It opens, the account is
@@ -49,7 +49,13 @@ still signed in, My recipes shows, and the first three Community photos load; no
 Community card a long title runs under the like/comment/share column. Profile, the purchase dialog, and the
 0.11.20 checks still open in `BUILD_STATUS.md` were not run.
 
- The files are not in git; they are in the worktree `mid-task-handoff-e6a4a5`.
+**Rebuilt the same day, still 0.11.21 / 82, with the title fix. The AAB to upload is SHA-256
+`8e648a5b…0d2a`**, same certificate. A Community card's title and its button column were in opposite corners
+of the card; they now share a row in `ChefVoiceApp.kt`, and the title takes only the width the buttons leave
+(`notifications/community-card-layout.test.js`). Android tests 277 / 0 (2 skipped), notification gates 122 / 0.
+This build has not been seen on a phone: James's has the first one, which reports the same version.
+
+The files are not in git; they are in the worktree `mid-task-handoff-e6a4a5`.
 
 Billing was a package update only: `index.js` is the code that was already live, so seats, free days and
 entitlements are unchanged. `functions:list` showed `maxInstances` 20 on four billing functions before the

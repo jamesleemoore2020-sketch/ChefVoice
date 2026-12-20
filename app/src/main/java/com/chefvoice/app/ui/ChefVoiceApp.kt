@@ -2199,50 +2199,60 @@ private fun CommunityScreen(
                                     }
                                 }
                             }
-                            Column(modifier = Modifier.align(Alignment.BottomStart).padding(14.dp).background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(16.dp)).padding(10.dp)) {
-                                Text(recipe.title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                val posted = relativeTime(recipe.createdAt)
-                                Text(
-                                    "${spokenCount(recipe.ingredients.size, "ingredient")} · 💬 ${formatCount(recipe.commentCount)}${if (posted.isNotBlank()) " · $posted" else ""}",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.clearAndSetSemantics {
-                                        contentDescription = listOf(
-                                            spokenCount(recipe.ingredients.size, "ingredient"),
-                                            spokenCount(recipe.commentCount, "comment"),
-                                            posted
-                                        ).filter { it.isNotBlank() }.joinToString(", ")
+                            // One row, not two opposite corners: the title takes only the width the actions leave,
+                            // so a long one wraps and then shortens instead of running under the buttons.
+                            Row(
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 14.dp, end = 10.dp, bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(16.dp)).padding(10.dp)) {
+                                        Text(recipe.title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        val posted = relativeTime(recipe.createdAt)
+                                        Text(
+                                            "${spokenCount(recipe.ingredients.size, "ingredient")} · 💬 ${formatCount(recipe.commentCount)}${if (posted.isNotBlank()) " · $posted" else ""}",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.clearAndSetSemantics {
+                                                contentDescription = listOf(
+                                                    spokenCount(recipe.ingredients.size, "ingredient"),
+                                                    spokenCount(recipe.commentCount, "comment"),
+                                                    posted
+                                                ).filter { it.isNotBlank() }.joinToString(", ")
+                                            }
+                                        )
+                                        if (recipe.tags.isNotEmpty()) {
+                                            Text(recipe.tags.take(3).joinToString(" ") { "#$it" }, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
-                                )
-                                if (recipe.tags.isNotEmpty()) {
-                                    Text(recipe.tags.take(3).joinToString(" ") { "#$it" }, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                            }
-                            Column(modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(18.dp)), horizontalAlignment = Alignment.CenterHorizontally) {
-                                val liked = isLiked(recipe.id)
-                                val saved = isBookmarked(recipe.id)
-                                TextButton(
-                                    onClick = { onLike(recipe) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Like, ${spokenCount(recipe.likes, "like")}"
-                                        stateDescription = if (liked) "Liked" else "Not liked"
-                                    }
-                                ) { Text(if (liked) "♥ ${formatCount(recipe.likes)}" else "♡ ${formatCount(recipe.likes)}", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
-                                TextButton(
-                                    onClick = { onOpen(recipe) },
-                                    modifier = Modifier.semantics { contentDescription = "Open recipe and comments, ${spokenCount(recipe.commentCount, "comment")}" }
-                                ) { Text("💬", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
-                                TextButton(
-                                    onClick = { shareRecipe(context, recipe) },
-                                    modifier = Modifier.semantics { contentDescription = "Share recipe" }
-                                ) { Text("📤", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
-                                TextButton(
-                                    onClick = { onBookmark(recipe) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Save to cookbook"
-                                        stateDescription = if (saved) "Saved" else "Not saved"
-                                    }
-                                ) { Text(if (saved) "★" else "☆", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                Column(modifier = Modifier.background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(18.dp)), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    val liked = isLiked(recipe.id)
+                                    val saved = isBookmarked(recipe.id)
+                                    TextButton(
+                                        onClick = { onLike(recipe) },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "Like, ${spokenCount(recipe.likes, "like")}"
+                                            stateDescription = if (liked) "Liked" else "Not liked"
+                                        }
+                                    ) { Text(if (liked) "♥ ${formatCount(recipe.likes)}" else "♡ ${formatCount(recipe.likes)}", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                    TextButton(
+                                        onClick = { onOpen(recipe) },
+                                        modifier = Modifier.semantics { contentDescription = "Open recipe and comments, ${spokenCount(recipe.commentCount, "comment")}" }
+                                    ) { Text("💬", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                    TextButton(
+                                        onClick = { shareRecipe(context, recipe) },
+                                        modifier = Modifier.semantics { contentDescription = "Share recipe" }
+                                    ) { Text("📤", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                    TextButton(
+                                        onClick = { onBookmark(recipe) },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "Save to cookbook"
+                                            stateDescription = if (saved) "Saved" else "Not saved"
+                                        }
+                                    ) { Text(if (saved) "★" else "☆", color = Color.White, modifier = Modifier.clearAndSetSemantics { }) }
+                                }
                             }
                         }
                     }

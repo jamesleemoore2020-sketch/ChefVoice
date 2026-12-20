@@ -3,7 +3,7 @@
 Session handoff: `HANDOFF_2026-12-19_SESSION13.md`. Branch `claude/website-app-audit-0aec1d`, which continues `claude/audit-implementation-2026-09-29-38eea4`.
 Writeup: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`. **PWA 0.5.22 and all four functions codebases
 are live since 2026-12-19;** Android 0.11.21 is built, signed
-and on James's phone, but not on Play.
+but not on Play; James's phone has the build before the title fix.
 
 - The December outage was a closed Google Cloud billing account, since restored, not code.
 - Android tells a buyer when a purchase could not be confirmed, and no longer acknowledges one that granted nothing.
@@ -12,7 +12,7 @@ and on James's phone, but not on Play.
 - Seven small notification triggers reserve a quarter CPU (`FUNCTION_CPU_2026-12-19.md`); live.
 
 Tests: PWA 381 / 0, jsdom 74 / 35 / 18 / 56, e2e 32 / 0, Android 277 / 0 (2 of them skipped), rules emulator 87 / 0,
-notification gates 121 / 0, billing 17 / 0, import 102 / 0, share 8 / 0. Parser, corpus, rules, Live and App Check untouched.
+notification gates 122 / 0, billing 17 / 0, import 102 / 0, share 8 / 0. Parser, corpus, rules, Live and App Check untouched.
 
 # Previous handoff — 2026-09-28 (audit implementation, part 4: cook-along, import, share links, deletion, chef search, private backup, Live viewer cap; PWA 0.5.21 / Android 0.11.20)
 
