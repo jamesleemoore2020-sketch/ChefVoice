@@ -28,17 +28,23 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,12 +61,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +79,28 @@ import com.chefvoice.app.model.MediaType
 
 // The pieces the redesigned screens share (0.11.22). Icons replaced emoji here: an emoji is drawn
 // by the phone's maker, so the same button looked different on every phone and ignored the theme.
+
+/**
+ * The rounded search box. It keeps its own text ([TextFieldState]) instead of being handed a string
+ * back on every letter: inside a list, that round trip could lose a letter of fast typing.
+ */
+@Composable
+fun SearchBox(state: TextFieldState, hint: String, modifier: Modifier = Modifier) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(
+        state = state,
+        placeholder = { Text(hint) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = if (state.text.isEmpty()) null else {
+            { IconButton(onClick = { state.clearText() }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") } }
+        },
+        lineLimits = TextFieldLineLimits.SingleLine,
+        shape = RoundedCornerShape(28.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        onKeyboardAction = { keyboard?.hide() },
+        modifier = modifier.fillMaxWidth()
+    )
+}
 
 /** An icon and its label, for the inside of a button, menu item or status line. */
 @Composable

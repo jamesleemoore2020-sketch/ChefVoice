@@ -51,3 +51,18 @@ test('a private recipe shows the photo kept in this browser', async ({ page }) =
   await page.getByRole('button', { name: 'Open' }).first().click();
   await loaded(page.locator('.recipe-hero img'));
 });
+
+test('a recipe opened from far down the list starts at its top, and stays put when redrawn', async ({ page }) => {
+  const steps = Array.from({ length: 30 }, (_, n) => `Step number ${n + 1}, with enough words to fill a line or two.`);
+  await seedRecipes(page, Array.from({ length: 12 }, (_, n) => localRecipe({ id: `r${n}`, title: `Recipe ${n}`, steps })));
+  await page.goto('/?tab=recipes');
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  await page.getByRole('button', { name: 'Open' }).last().click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await scrollY()).toBe(0);
+  const more = page.getByRole('button', { name: 'More servings' });
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(scrollY).toBe(120);
+  await more.click();
+  expect(await scrollY()).toBe(120);
+});

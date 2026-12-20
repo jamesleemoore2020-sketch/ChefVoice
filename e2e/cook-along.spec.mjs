@@ -43,8 +43,11 @@ test('Next is the biggest target on the screen and stays docked at the bottom', 
   expect(Math.abs(scrolled.y - next.y)).toBeLessThan(2);
   // Nothing on the page ends up hidden behind the dock: the last control scrolls clear of it.
   await page.mouse.wheel(0, 5000);
-  const lastControl = await page.getByRole('button', { name: /Hands-free/ }).boundingBox();
-  expect(lastControl.y + lastControl.height).toBeLessThanOrEqual(scrolled.y);
+  // The wheel scrolls over several frames, so wait for where it ends, not where it is now.
+  await expect.poll(async () => {
+    const lastControl = await page.getByRole('button', { name: /Hands-free/ }).boundingBox();
+    return lastControl.y + lastControl.height;
+  }).toBeLessThanOrEqual(scrolled.y);
   // A new step starts at its first word.
   await page.getByRole('button', { name: 'Next step' }).click();
   await expect(stepCard(page)).toHaveText(alsoLong);

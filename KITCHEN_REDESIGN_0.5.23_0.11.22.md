@@ -46,4 +46,25 @@ and App Check. "6 clove" still reads as captured.
 
 PWA 383 / 0, jsdom 74 / 35 / 18 / 56, e2e 35 / 0, Android 291 / 0 (2 skipped), notification gates
 122 / 0, billing 17 / 0. `KitchenToolsTest` drives search, ticks, the plan and shared links through
-the real app at 360 dp. The signed release builds. **Not yet run on a phone.** Nothing deployed.
+the real app at 360 dp. The signed release builds. Nothing deployed.
+
+## Checked on James's phone (SM-S938U, 2026-12-20)
+
+The signed R8 build: real photos, search, ticks, meal plan and "Shop for this week" (pressed twice,
+added once), basket, a link sent to the share entry (normal, and held while on Create), photo viewer, cooking mode,
+signed-in Profile. Cold start 115-155 ms; Recipes scrolling 0.9-1.4% janky frames, tab switching
+3.5%; 200 MB; no crash. Not tried: the share sheet from inside a browser, importing that link,
+Second Pass, a real recording.
+
+Found there and fixed in the same version:
+- The keyboard covered every search result. While searching, the box now sits at the top, the
+  welcome steps aside and the tab bar hides behind the keyboard. Back leaves the search.
+- The search box lost a letter of very fast typing ("butter" became "buter"). It now keeps its own
+  text (`SearchBox`, used by the planner too); 10 of 10 afterwards.
+- "Cleared everything already in the basket." turned up on the next recipe opened.
+
+GitHub's browser test failed on the first push, and found a website bug: the photo cards made the
+recipe list tall enough to scroll, and opening Cook from a scrolled list glided to the top, ignoring
+any scrolling for a quarter of a second. Screens on the website now simply open at the top, a recipe tapped far down the list included (it
+used to open past its photo). The test
+also waits for its own scroll to finish. 70 of 70 under the load that failed before.

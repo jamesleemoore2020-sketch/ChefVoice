@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -35,7 +36,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -215,7 +215,8 @@ private fun MealChips(selected: Meal, onSelect: (Meal) -> Unit) {
 @Composable
 private fun AddMealDialog(title: String, recipes: List<Recipe>, onDismiss: () -> Unit, onPick: (Recipe, Meal) -> Unit) {
     var meal by remember { mutableStateOf(Meal.DINNER) }
-    var query by remember { mutableStateOf("") }
+    val search = rememberTextFieldState()
+    val query = search.text.toString()
     val found = remember(recipes, query) { RecipeSearch.filter(recipes, query) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -226,15 +227,7 @@ private fun AddMealDialog(title: String, recipes: List<Recipe>, onDismiss: () ->
                 if (recipes.isEmpty()) {
                     Text("Create or save a recipe first, then plan it here.")
                 } else {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("Search your recipes") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(28.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    SearchBox(search, "Search your recipes")
                     if (found.isEmpty()) Text("No recipe matches “${query.trim()}”.")
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(found, key = { it.id }) { recipe ->

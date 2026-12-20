@@ -27,10 +27,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -112,10 +116,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -205,6 +211,7 @@ import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -327,6 +334,7 @@ private fun loadAppearance(prefs: android.content.SharedPreferences): Appearance
         }
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChefVoiceApp(
     pendingLiveSessionId: String = "",
@@ -657,7 +665,9 @@ fun ChefVoiceApp(
                     // must not add the same padding a second time.
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
-                        ChefVoiceNavigationBar(
+                        // The keyboard needs the room more than the tabs do: left in place, the
+                        // bar sat on top of it and covered what was being typed or found.
+                        if (!WindowInsets.isImeVisible) ChefVoiceNavigationBar(
                             // Messages and Notifications are opened from Community's banner or
                             // from Profile, never from the bar, so on either of them no tab was
                             // highlighted. The tab they were opened from stays highlighted now.
@@ -912,6 +922,7 @@ fun ChefVoiceApp(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryScreen(
     recipes: List<Recipe>,
@@ -934,18 +945,35 @@ private fun LibraryScreen(
     onRestore: () -> Unit = {},
     onDismissRestore: () -> Unit = {}
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    val search = rememberTextFieldState()
+    val query = search.text.toString()
     val searching = query.isNotBlank()
     val shownRecipes = RecipeSearch.filter(recipes, query)
     val shownCookbook = RecipeSearch.filter(cookbook, query)
+    // While searching, the box moves to the top and the welcome steps aside. With the welcome
+    // still above it, the keyboard covered every result.
+    var searchFocused by remember { mutableStateOf(false) }
+    val searchOnTop = searching || (searchFocused && WindowInsets.isImeVisible)
+    val listState = rememberLazyListState()
+    LaunchedEffect(search, listState) {
+        snapshotFlow { search.text.toString() }.drop(1).collect { listState.scrollToItem(0) }
+    }
+    // Leaving search brings the welcome back into view instead of leaving it just above the top.
+    var wasOnTop by remember { mutableStateOf(false) }
+    LaunchedEffect(searchOnTop) {
+        if (wasOnTop && !searchOnTop) listState.scrollToItem(0)
+        wasOnTop = searchOnTop
+    }
+    BackHandler(enabled = searching) { search.clearText() }
     // Everything scrolls, the welcome included: pinned buttons used to keep a third of the
     // screen from the recipes.
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-            item(key = "welcome") {
+            if (!searchOnTop) item(key = "welcome") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
                         painter = painterResource(R.drawable.ic_launcher_brand),
@@ -960,8 +988,8 @@ private fun LibraryScreen(
                     }
                 }
             }
-            item(key = "capture") { CaptureInvitation(onCreate) }
-            item(key = "shortcuts") {
+            if (!searchOnTop) item(key = "capture") { CaptureInvitation(onCreate) }
+            if (!searchOnTop) item(key = "shortcuts") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ActionTile(Icons.Rounded.Link, "Import", "Import from a web address", Modifier.weight(1f), onClick = onImport)
                     ActionTile(
@@ -976,19 +1004,7 @@ private fun LibraryScreen(
             }
             if (recipes.isNotEmpty() || cookbook.isNotEmpty() || searching) {
                 item(key = "search") {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("Search recipes or ingredients") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = if (!searching) null else {
-                            { IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") } }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(28.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    SearchBox(search, "Search recipes or ingredients", Modifier.onFocusChanged { searchFocused = it.isFocused })
                 }
             }
             if (restoreOfferCount > 0 || restoreRunning) {
@@ -3106,7 +3122,8 @@ private fun RecipeDetailScreen(
     onPlan: (java.time.LocalDate, com.chefvoice.app.model.Meal) -> Unit
 ) {
     // A recording started here stops when the chef leaves this recipe, for Cook or anywhere else.
-    DisposableEffect(recipe.id) { onDispose { onStopVoice() } }
+    // So does a shopping message, which would otherwise turn up on the next recipe opened.
+    DisposableEffect(recipe.id) { onDispose { onStopVoice(); onDismissShoppingMessage() } }
     var commentText by remember(recipe.id) { mutableStateOf("") }
     var replyTarget by remember(recipe.id) { mutableStateOf<RecipeComment?>(null) }
     var replyText by remember(recipe.id) { mutableStateOf("") }
@@ -4187,6 +4204,8 @@ private fun ShoppingListScreen(
     onShare: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
+    // What was said here ("Cleared everything…") is about this list, not the recipe opened next.
+    DisposableEffect(Unit) { onDispose { onDismissMessage() } }
     var showClearConfirm by remember { mutableStateOf(false) }
     val remaining = items.count { !it.checked }
     Scaffold(topBar = {

@@ -437,7 +437,7 @@ function nav(tab){
   currentTab=tab;
   tabs.forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
   render();
-  window.scrollTo({top:0,behavior:'smooth'});
+  window.scrollTo({top:0});
   pushViewState();
 }
 tabs.forEach(b=>b.addEventListener('click',()=>nav(b.dataset.tab)));
@@ -947,7 +947,7 @@ function bindRecipes(){
     overlayScreen='import';
     recipeImport={busy:false,message:'',notes:[],host:'',url:''};
     renderImport();
-    window.scrollTo({top:0,behavior:'smooth'});
+    window.scrollTo({top:0});
   };
   main.querySelectorAll('[data-collection]').forEach(b=>b.onclick=()=>{activeCollectionId=b.dataset.collection;render();});
   const newCollection=main.querySelector('#newCollection');
@@ -1206,6 +1206,8 @@ function collectionPickerTemplate(recipeId){
 
 function openRecipe(id){
   const r=recipes.find(x=>x.id===id);if(!r)return;
+  // Opened from far down the list, it starts at its photo. Redrawn in place (servings, units), it stays put.
+  const opening=document.querySelector('#backRecipes')?.dataset.recipe!==r.id;
   const {factor,list:shownIngredients}=shownIngredientsFor(r);
   const remoteMedia=(r.remoteMedia||[]).map(m=>m.type==='VIDEO'?`<video class="detail-media" controls src="${escapeHtml(m.url)}"></video>`:`<img class="detail-media" src="${escapeHtml(m.url)}" alt="Recipe media">`).join('')
     // Photos of a recipe that is not published are only in this browser.
@@ -1218,7 +1220,8 @@ function openRecipe(id){
   const notice=importedNotice?.recipeId===r.id
     ?`<div class="notice" role="status"><p><strong>Imported from ${escapeHtml(importedNotice.host||'the web')}.</strong> Check it against the original page before you cook.</p>${importedNotice.notes.length?`<ul class="install-list">${importedNotice.notes.map(n=>`<li>${escapeHtml(n)}</li>`).join('')}</ul>`:''}<button class="ghost" id="dismissImportNotice">OK</button></div>`
     :'';
-  main.innerHTML=`<button id="backRecipes" class="ghost">← Recipes</button>${notice}${remoteMedia?`<div class="detail-media-grid recipe-hero">${remoteMedia}</div>`:''}<section class="card"><div class="row between"><h1>${escapeHtml(r.title)}</h1>${r.isPublic?'<span class="pill">Community</span>':'<span class="pill">Private</span>'}</div><p class="status">${escapeHtml(r.description||'')}</p><span class="pill">Serves ${r.servings||2}</span>${(r.tags||[]).map(t=>`<span class="pill">#${escapeHtml(t)}</span>`).join('')}</section>${(r.steps||[]).length?'<button id="cookThisRecipe" class="primary wide">🍳 Cook this recipe</button>':''}${collectionPickerTemplate(r.id)}${r.sessionAudio?.stored?'<section class="card"><h2>Original chef voice</h2><p class="hint">Hear the recording you made while cooking.</p><button id="loadChefVoice" class="secondary wide">▶ Load chef voice</button><div id="chefVoicePlayer"></div></section>':r.audioInAccount?'<section class="card"><h2>Original chef voice</h2><p class="hint">Safe in your ChefVoice account. This browser has not downloaded it yet.</p><button id="downloadChefVoice" class="secondary wide">Download to this browser</button><p class="hint" id="downloadChefVoiceStatus" role="status"></p></section>':''}<div id="paywall"></div>${secondPassTemplate(r)}<div class="section-title"><h2>Ingredients</h2></div>${scalingTemplate(r)}${ingredientCards(shownIngredients,r.id)}<div class="section-title"><h2>Method</h2></div>${(r.steps||[]).length?'<button id="readAloudBtn" class="secondary wide">🔊 Read steps aloud</button>':''}${(r.steps||[]).map((s,i)=>`<div class="step card"><span class="step-num">${i+1}</span><div>${escapeHtml(s)}</div></div>`).join('')}<div class="section-title"><h2>Cooking transcript</h2></div><div class="card transcript">${(r.transcript||[]).map(s=>`<div class="transcript-line">${escapeHtml(s.text)}</div>`).join('')||'No transcript saved.'}</div>`;
+  main.innerHTML=`<button id="backRecipes" data-recipe="${escapeHtml(r.id)}" class="ghost">← Recipes</button>${notice}${remoteMedia?`<div class="detail-media-grid recipe-hero">${remoteMedia}</div>`:''}<section class="card"><div class="row between"><h1>${escapeHtml(r.title)}</h1>${r.isPublic?'<span class="pill">Community</span>':'<span class="pill">Private</span>'}</div><p class="status">${escapeHtml(r.description||'')}</p><span class="pill">Serves ${r.servings||2}</span>${(r.tags||[]).map(t=>`<span class="pill">#${escapeHtml(t)}</span>`).join('')}</section>${(r.steps||[]).length?'<button id="cookThisRecipe" class="primary wide">🍳 Cook this recipe</button>':''}${collectionPickerTemplate(r.id)}${r.sessionAudio?.stored?'<section class="card"><h2>Original chef voice</h2><p class="hint">Hear the recording you made while cooking.</p><button id="loadChefVoice" class="secondary wide">▶ Load chef voice</button><div id="chefVoicePlayer"></div></section>':r.audioInAccount?'<section class="card"><h2>Original chef voice</h2><p class="hint">Safe in your ChefVoice account. This browser has not downloaded it yet.</p><button id="downloadChefVoice" class="secondary wide">Download to this browser</button><p class="hint" id="downloadChefVoiceStatus" role="status"></p></section>':''}<div id="paywall"></div>${secondPassTemplate(r)}<div class="section-title"><h2>Ingredients</h2></div>${scalingTemplate(r)}${ingredientCards(shownIngredients,r.id)}<div class="section-title"><h2>Method</h2></div>${(r.steps||[]).length?'<button id="readAloudBtn" class="secondary wide">🔊 Read steps aloud</button>':''}${(r.steps||[]).map((s,i)=>`<div class="step card"><span class="step-num">${i+1}</span><div>${escapeHtml(s)}</div></div>`).join('')}<div class="section-title"><h2>Cooking transcript</h2></div><div class="card transcript">${(r.transcript||[]).map(s=>`<div class="transcript-line">${escapeHtml(s.text)}</div>`).join('')||'No transcript saved.'}</div>`;
+  if(opening)window.scrollTo({top:0});
   document.querySelector('#backRecipes').onclick=()=>{secondPass={recipeId:'',busy:false,message:'',result:null};shoppingMessage='';importedNotice=null;render();};
   const dismissNotice=document.querySelector('#dismissImportNotice');
   if(dismissNotice)dismissNotice.onclick=()=>{importedNotice=null;openRecipe(r.id);};
@@ -1395,7 +1398,7 @@ function openShoppingList(back){
   overlayScreen='shopping';
   shoppingBack=back||null;
   renderShoppingList();
-  window.scrollTo({top:0,behavior:'smooth'});
+  window.scrollTo({top:0});
 }
 
 // ---- Recipe import from a web address ---------------------------------------
@@ -1721,7 +1724,7 @@ function openCookAlong(recipe,back){
   cookAlong.timerHandle=setInterval(cookTimerTick,1000);
   requestCookWakeLock();
   renderCookAlong();
-  window.scrollTo({top:0,behavior:'smooth'});
+  window.scrollTo({top:0});
 }
 
 /** Ends a cook-along: the microphone, the wake lock and any speech all stop with the screen. */
