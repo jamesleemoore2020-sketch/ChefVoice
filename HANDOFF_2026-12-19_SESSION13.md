@@ -1,5 +1,7 @@
 # ChefVoice handoff, 2026-12-19 (session 13)
 
+**UPDATE:** NEXT step 1 is done, on seven triggers rather than all of them; `FUNCTION_CPU_2026-12-19.md` says why and how to deploy. Start at NEXT step 2.
+
 **TASK:** Make the small Cloud Functions reserve less CPU, so a deploy or a busy day cannot use up the region's Cloud Run quota.
 
 **TOUCHED:** Nothing uncommitted. Branch `claude/website-app-audit-0aec1d`, pushed, 141 commits ahead of `master`. Work there; `master` is stale. Background: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`.

@@ -8,9 +8,10 @@ functions are live since 2026-12-19;** the billing functions and Android 0.11.21
 - Android tells a buyer when a purchase could not be confirmed, and no longer acknowledges one that granted nothing.
 - The PWA shows a tile for a photo or video that cannot load.
 - All four functions codebases: patched packages, no known vulnerabilities.
+- Seven small notification triggers reserve a quarter CPU (`FUNCTION_CPU_2026-12-19.md`); **not deployed yet**.
 
 Tests: PWA 381 / 0, jsdom 74 / 35 / 18 / 56, e2e 32 / 0, Android 277 / 0 (2 of them skipped), rules emulator 87 / 0,
-notification gates 119 / 0, billing 17 / 0, import 102 / 0, share 8 / 0. Parser, corpus, rules, Live and App Check untouched.
+notification gates 121 / 0, billing 17 / 0, import 102 / 0, share 8 / 0. Parser, corpus, rules, Live and App Check untouched.
 
 # Previous handoff — 2026-09-28 (audit implementation, part 4: cook-along, import, share links, deletion, chef search, private backup, Live viewer cap; PWA 0.5.21 / Android 0.11.20)
 

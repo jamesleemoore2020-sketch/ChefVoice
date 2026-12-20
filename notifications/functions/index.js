@@ -31,6 +31,13 @@ const STORAGE_MONTHLY_BYTES = 20 * 1024 * 1024 * 1024;
 const STORAGE_DAILY_OPERATIONS = 120;
 const STORAGE_MONTHLY_OPERATIONS = 1200;
 
+// For triggers that run once per thing a person does and only make a few Firestore calls. Every
+// running instance counts its CPU against one Cloud Run quota for the region, and a full notifications
+// deploy used that quota up on 2026-12-19. Below one CPU an instance must take one event at a time, so
+// do not give this to a trigger that bulk work can fire hundreds of times at once (pushes, the counters,
+// search tokens) or one that fans out to every follower: many small instances would use more than one shared one.
+const SMALL_TRIGGER = Object.freeze({ cpu: 0.25, concurrency: 1 });
+
 // Every subcollection under users/{uid} that account deletion clears: all eleven that
 // firestore.rules declares, plus the two backend-only ones the upload permits use.
 const ACCOUNT_SUBCOLLECTIONS = Object.freeze([
@@ -153,7 +160,7 @@ async function createNotification(recipientUid, eventId, payload) {
 }
 
 exports.notifyDirectMessage = onDocumentCreated(
-  { document: "conversations/{conversationId}/messages/{messageId}", region: REGION },
+  { document: "conversations/{conversationId}/messages/{messageId}", region: REGION, ...SMALL_TRIGGER },
   async (event) => {
     const message = event.data?.data();
     if (!message) return;
@@ -192,7 +199,7 @@ exports.notifyDirectMessage = onDocumentCreated(
 );
 
 exports.notifyRecipeComment = onDocumentCreated(
-  { document: "recipes/{recipeId}/comments/{commentId}", region: REGION },
+  { document: "recipes/{recipeId}/comments/{commentId}", region: REGION, ...SMALL_TRIGGER },
   async (event) => {
     const comment = event.data?.data();
     if (!comment) return;
@@ -226,7 +233,7 @@ exports.notifyRecipeComment = onDocumentCreated(
 );
 
 exports.notifyCommentReply = onDocumentCreated(
-  { document: "recipes/{recipeId}/comments/{commentId}", region: REGION },
+  { document: "recipes/{recipeId}/comments/{commentId}", region: REGION, ...SMALL_TRIGGER },
   async (event) => {
     const reply = event.data?.data();
     const parentCommentId = cleanText(reply?.parentCommentId, 160);
@@ -257,7 +264,7 @@ exports.notifyCommentReply = onDocumentCreated(
 );
 
 exports.notifyRecipeLike = onDocumentCreated(
-  { document: "recipes/{recipeId}/likes/{likerUid}", region: REGION },
+  { document: "recipes/{recipeId}/likes/{likerUid}", region: REGION, ...SMALL_TRIGGER },
   async (event) => {
     const actorUid = cleanText(event.params.likerUid, 160);
     if (!actorUid) return;
@@ -294,7 +301,7 @@ exports.notifyRecipeLike = onDocumentCreated(
 
 
 exports.notifyNewFollower = onDocumentCreated(
-  { document: "users/{targetUid}/followers/{followerUid}", region: REGION },
+  { document: "users/{targetUid}/followers/{followerUid}", region: REGION, ...SMALL_TRIGGER },
   async (event) => {
     const recipientUid = cleanText(event.params.targetUid, 160);
     const actorUid = cleanText(event.params.followerUid, 160);
@@ -382,7 +389,7 @@ exports.notifyFollowedChefLiveLegacyCreate = onDocumentCreated(
 );
 
 exports.cleanupBlockedSocialRelationship = onDocumentCreated(
-  { document: "users/{blockerUid}/blocks/{blockedUid}", region: REGION },
+  { document: "users/{blockerUid}/blocks/{blockedUid}", region: REGION, ...SMALL_TRIGGER },
   async (event) => {
     const blockerUid = cleanText(event.params.blockerUid, 160);
     const blockedUid = cleanText(event.params.blockedUid, 160);
@@ -842,7 +849,7 @@ function storageObjectOwnerUid(name) {
 }
 
 exports.consumeChefVoiceStorageUploadPermit = onObjectFinalized(
-  { region: REGION, bucket: STORAGE_BUCKET },
+  { region: REGION, bucket: STORAGE_BUCKET, ...SMALL_TRIGGER },
   async (event) => {
     const object = event.data;
     const uid = cleanText(storageObjectOwnerUid(object?.name), 160);
