@@ -37,8 +37,13 @@ Parser, corpus, Firestore and Storage rules, Live, App Check, entitlement logic 
 
 ## Release
 
-**Live since 2026-12-19:** PWA 0.5.22, and the import, share and notifications functions. Still to
-come: `DEPLOY_BILLING.cmd`, and Android 0.11.21 (release build, then Play).
+**Live since 2026-12-19:** PWA 0.5.22, and the import, share, notifications and billing functions.
+Still to come: Android 0.11.21 (release build, then Play).
+
+Billing was a package update only: `index.js` is the code that was already live, so seats, free days and
+entitlements are unchanged. `functions:list` showed `maxInstances` 20 on four billing functions before the
+deploy and none after. The source never set one, and where the 20 came from is unknown. No real purchase or
+new signup has been tried since.
 
 **Deploying notifications uses up the region's Cloud Run CPU quota.** Every function reserves a whole
 CPU, and its 20 restart together. On 2026-12-19, 18 updated and `notifyNewFollower` and

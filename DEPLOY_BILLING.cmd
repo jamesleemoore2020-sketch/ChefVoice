@@ -46,6 +46,6 @@ if errorlevel 1 (
 echo.
 echo CHEFVOICE LAUNCH ACCESS FUNCTIONS DEPLOYED SUCCESSFULLY
 echo.
-echo First 10 signups get Pro for life. Everyone after gets 90 days free.
+echo First 10 signups get 2 years of Pro free. Everyone after gets 90 days free.
 echo Kill switch: call endChefVoiceLaunchPromo as an admin.
 pause
