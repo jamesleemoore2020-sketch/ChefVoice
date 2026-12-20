@@ -1,6 +1,6 @@
 # Smaller CPU for the once-per-action triggers (2026-12-19)
 
-**Not deployed yet.** Functions only: no app, PWA, parser, rules, Live or App Check change.
+**Live since 2026-12-19 (evening, US Mountain time).** Functions only: no app, PWA, parser, rules, Live or App Check change.
 
 ## Why
 
@@ -34,6 +34,9 @@ These keep a full CPU, shared by up to 80 events:
 - This lowers the load; it does not remove the limit. The quota's value is still unknown, and raising it is the fuller fix.
 
 ## Release
+
+Done in the two batches below: no quota errors, all seven started on 0.25 CPU, `verifyChefVoicePurchase` and
+`transcribeChefVoice` answered 401 after each. No real notification or signed-in upload has been tried since.
 
 Deploy only the seven, by name, in two batches, never right after another functions deploy. Between
 batches, check that `verifyChefVoicePurchase` and `transcribeChefVoice` answer 401, not 503:

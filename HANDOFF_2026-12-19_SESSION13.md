@@ -1,6 +1,6 @@
 # ChefVoice handoff, 2026-12-19 (session 13)
 
-**UPDATE:** NEXT step 1 is done, on seven triggers rather than all of them; `FUNCTION_CPU_2026-12-19.md` says why and how to deploy. Start at NEXT step 2.
+**UPDATE:** NEXT steps 1 and 2 are done and live, on seven triggers rather than all of them (`FUNCTION_CPU_2026-12-19.md`). Start at NEXT step 3.
 
 **TASK:** Make the small Cloud Functions reserve less CPU, so a deploy or a busy day cannot use up the region's Cloud Run quota.
 
