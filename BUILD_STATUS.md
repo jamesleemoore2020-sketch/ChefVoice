@@ -2,8 +2,10 @@
 
 Writeup: `KITCHEN_REDESIGN_0.5.23_0.11.22.md`. Branch `claude/website-app-audit-0aec1d`.
 **PWA 0.5.23 is live since 2026-12-20** (live files match this branch; installs and opens offline).
-Android 0.11.22 is built, signed and checked on James's phone, but not uploaded to Play. No backend
-piece changed.
+Android 0.11.22 (83) was submitted to Play Production on 2026-12-20, full rollout, managed publishing
+off, so it goes live when Google approves it. It replaces 0.11.20 (0.11.21 was never uploaded). Not
+tried on this version: sharing from inside a phone browser, a real voice recording. No backend piece
+changed.
 
 - Android: icon set, scrolling Recipes page with search, large photos, ingredient ticks, meal plan,
   recipe links shared in from a browser, simpler Create and Profile.
