@@ -1,10 +1,10 @@
 # ChefVoice handoff, 2026-12-19 (session 13)
 
-**UPDATE:** NEXT steps 1 and 2 are done and live, on seven triggers rather than all of them (`FUNCTION_CPU_2026-12-19.md`). Billing is deployed too. Android 0.11.21 is built and on James's phone. Left of NEXT step 3: its Play upload, and `master`.
+**UPDATE:** NEXT steps 1 and 2 are done and live, on seven triggers rather than all of them (`FUNCTION_CPU_2026-12-19.md`). Billing is deployed too. Android 0.11.21 is built and on James's phone. `master` was fast-forwarded to this branch on 2026-12-19 and is current again, so start new work from it. Left of NEXT step 3: the Play upload.
 
 **TASK:** Make the small Cloud Functions reserve less CPU, so a deploy or a busy day cannot use up the region's Cloud Run quota.
 
-**TOUCHED:** Nothing uncommitted. Branch `claude/website-app-audit-0aec1d`, pushed, 141 commits ahead of `master`. Work there; `master` is stale. Background: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`.
+**TOUCHED:** Nothing uncommitted. Branch `claude/website-app-audit-0aec1d`, pushed, since merged into `master`. Background: `OUTAGE_AUDIT_FIXES_0.5.22_0.11.21.md`.
 
 **DECISIONS**
 - James approved the CPU fix. He has not approved deploying it: test, then ask.
