@@ -10,6 +10,7 @@ and checked on James's phone, but not on Play.
 - The PWA shows a tile for a photo or video that cannot load.
 - All four functions codebases: patched packages, no known vulnerabilities.
 - Seven small notification triggers reserve a quarter CPU (`FUNCTION_CPU_2026-12-19.md`); live.
+- The rules gate no longer times out at random: an emulator bug, fixed by firebase-tools 16 (`EMULATOR_STREAM_GLITCH_2026-12-19.md`).
 
 Tests: PWA 381 / 0, jsdom 74 / 35 / 18 / 56, e2e 32 / 0, Android 277 / 0 (2 of them skipped), rules emulator 87 / 0,
 notification gates 122 / 0, billing 17 / 0, import 102 / 0, share 8 / 0. Parser, corpus, rules, Live and App Check untouched.
