@@ -1,6 +1,6 @@
 # ChefVoice handoff, 2026-12-19 (session 13)
 
-**UPDATE:** NEXT steps 1 and 2 are done and live, on seven triggers rather than all of them (`FUNCTION_CPU_2026-12-19.md`). Billing is deployed too. Left of NEXT step 3: Android 0.11.21, and `master`.
+**UPDATE:** NEXT steps 1 and 2 are done and live, on seven triggers rather than all of them (`FUNCTION_CPU_2026-12-19.md`). Billing is deployed too. Android 0.11.21 is built and on James's phone. Left of NEXT step 3: its Play upload, and `master`.
 
 **TASK:** Make the small Cloud Functions reserve less CPU, so a deploy or a busy day cannot use up the region's Cloud Run quota.
 
